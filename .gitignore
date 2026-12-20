@@ -1,0 +1,24 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+*.log
+
+# 平台 runner 由 CI 用 `flutter create` 现场生成，不入库（见 .github/workflows/build.yml）
+# 如需本地调试，可去掉下面几行的注释并提交对应目录。
+/.metadata
+/android/
+/ios/
+/linux/
+/macos/
+/windows/
+
+# QuickJS 源码由 tools/fetch_quickjs.sh 拉取并缓存
+native/third_party/
+native/build/
+
+# 本地自检产物
+Payload/

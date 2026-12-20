@@ -1,0 +1,56 @@
+name: ci
+
+# 快速门禁：编译 QuickJS 音源宿主 + 跑 8 项双协议自检 + Dart 静态分析。
+# 也被 build.yml 用 workflow_call 复用，避免多平台构建重复定义验证步骤。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: 音源协议自检 & Dart 分析
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 缓存 QuickJS 源码
+        uses: actions/cache@v4
+        with:
+          path: native/third_party/quickjs
+          key: quickjs-src-${{ runner.os }}-v1
+
+      - name: 拉取 QuickJS（缓存未命中时）
+        run: bash tools/fetch_quickjs.sh
+
+      - name: 编译 halite_script_cli
+        run: |
+          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DHALITE_BUILD_CLI=ON
+          cmake --build build/native --parallel 2
+
+      - name: 8 项音源协议自检
+        run: bash tools/verify_sources.sh build/native/halite_script_cli
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Dart 静态分析
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: 上传自检日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-failure-log
+          path: build/native/**

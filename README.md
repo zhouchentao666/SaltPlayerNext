@@ -1,0 +1,175 @@
+# Halite Player
+
+[![ci](https://github.com/<OWNER>/halite/actions/workflows/ci.yml/badge.svg)](https://github.com/<OWNER>/halite/actions/workflows/ci.yml)
+[![build](https://github.com/<OWNER>/halite/actions/workflows/build.yml/badge.svg)](https://github.com/<OWNER>/halite/actions/workflows/build.yml)
+
+轻量、原生渲染的跨平台音乐播放器。界面参考 Salt Player 的分组曲目列表、侧边导航、底部播放条与环境光玻璃质感。
+
+**技术底线**：不使用 WebView / Electron / Web 引擎；不引入第三方 Dart package；五个平台共用一套 Dart UI，
+平台能力全部走 MethodChannel 由原生侧实现。
+
+## GitHub Actions
+
+两个工作流，分工是「快速门禁」与「五平台出包」：
+
+| 工作流 | 触发 | 做什么 |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | PR、push main、手动、**被 build.yml 复用** | 编译 QuickJS 音源宿主 → 跑 8 项双协议自检 → `flutter analyze` |
+| `.github/workflows/build.yml` | push `v*` 标签、`workflow_dispatch` | 复用 ci.yml 做门禁，然后并行构建 5 个平台，最后自动发 Release |
+
+PR 只跑 `ci.yml`，不启动五台构建机；`build.yml` 里各平台 job 都 `needs: verify`，门禁红了就不出包。
+`ci.yml` 声明了 `workflow_call`，`build.yml` 用 `uses: ./.github/workflows/ci.yml` 复用，验证逻辑只有一份。
+
+### 构建矩阵与产物
+
+| Job | Runner | 关键步骤 | 产物 |
+| --- | --- | --- | --- |
+| `build-windows` | `windows-latest` | CMake 出 `halite_script.lib` + `quickjs.lib` → `link_native.py` 链进 runner → `flutter build windows --release` | `Halite-Windows-x64.zip`（含 exe） |
+| `build-android` | `ubuntu-latest` | JDK 17 + NDK 26 → `libhalite_script.so` 放进 `jniLibs/arm64-v8a` → `flutter build apk --release --target-platform android-arm64` | `Halite-android-arm64.apk` |
+| `build-linux` | `ubuntu-latest` | GTK3 依赖 → 静态库链进 runner → `flutter build linux --release` | `Halite-Linux-x64.tar.gz` |
+| `build-macos` | `macos-latest` | Apple 工具链编译静态库 → `flutter build macos --release` | `Halite-macOS.zip` |
+| `build-ios` | `macos-latest` | `flutter build ios --release --no-codesign` → 手工打成 Payload ipa | `Halite-iOS-unsigned.ipa`（未签名） |
+| `release` | `ubuntu-latest` | `download-artifact` 合并 → `softprops/action-gh-release` | 全部产物挂到 tag Release 上 |
+
+仓库只维护 `lib/` 与 `native/`，平台 runner 目录不入库（见 `.gitignore`），由 CI 用
+`flutter create . --platforms=<...> --project-name halite --org dev.halite` 现场生成，
+避免提交大段模板代码。`tools/link_native.py` 是幂等的，负责把 C 适配层追加链接到生成的 Windows / Linux runner。
+
+**出包方式**：
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0   # 全自动：构建 + 发 Release
+```
+
+或在 Actions 页手动 `Run workflow`，`only` 下拉可只构建单个平台（手动触发只上传 artifact，不误发 Release）。
+Release 需要根级 `permissions: contents: write`（已配置），**不需要额外 secrets**；
+`GITHUB_TOKEN` 由 Actions 自动注入。iOS 签名分发若后续要接，再引入证书与 provisioning profile 相关 secrets。
+
+缓存：QuickJS 源码（`native/third_party/quickjs`，key `quickjs-src-<OS>-v1`）、Flutter SDK（`flutter-action` 自带 cache）。
+想强制刷新 QuickJS，把 `build.yml` 里的 `QUICKJS_CACHE_VERSION` 与 `ci.yml` 里的 key 后缀一起 bump。
+
+### 已知边界
+
+- iOS 只产**未签名** ipa：签名分发必须有 Apple Developer 证书与 macOS/Xcode 配置，Action 里不硬塞。
+- macOS runner 是 Xcode 工程，CI 里验证了 C 适配层能用 Apple 工具链编译，但把 `.a` 链进 Xcode target
+  以及各平台的 `hs_set_http` / JNI 桥接仍需按 `native/PLATFORMS.md` 契约补齐；在此之前 apk 能装能跑 UI，
+  音源导入会走 `bridge.dart` 里的 `MissingPluginException` 降级而不崩溃。
+- `flutter analyze` 目前带 `--no-fatal-infos --no-fatal-warnings`，等本地跑过一次全量 lint 后可收紧。
+
+## 本次新增：LX Music 与 MusicFree 音源支持
+
+两套音源生态的载体都是 JavaScript 脚本，但**"拒绝 WebView"与"支持音源"并不冲突**——
+不用隐藏 BrowserWindow，也不用 Chromium，直接嵌入 **QuickJS** 原生引擎即可：
+
+- QuickJS 是纯 C 的几个文件、无外部依赖，极简程序约 210–367 KiB x86 代码，
+  ES2025 近乎全支持，引用计数 GC 让内存确定可控，runtime 完整生命周期 < 300 µs，MIT 许可；
+- 已有同类实现把 lx-music 兼容格式跑在 QuickJS 原生引擎上，验证了这条路可行。
+
+### 协议差异与统一方式
+
+| | MusicFree 插件 | LX Music 自定义音源 |
+| --- | --- | --- |
+| 形态 | 导出特定数据结构的 CommonJS 模块（`module.exports`） | 事件驱动脚本，全局 `globalThis.lx` + `EVENT_NAMES` |
+| 元信息 | 导出字段 `platform` / `version` / `author` | 文件头块注释 `@name` / `@description` / `@version` / `@author` / `@homepage` |
+| 能力声明 | 导出函数本身（`search` / `getMediaSource` / `getLyric` / `getAlbumInfo` …） | `lx.send(EVENT_NAMES.inited, {sources})` 声明平台与音质 |
+| 取链 | 调用 `getMediaSource(musicItem)` → `{url, headers}` | `lx.on(EVENT_NAMES.request, handler)`，宿主发 `musicUrl` 事件，脚本 `sendResponse` |
+| 网络 | `fetch` / axios（宿主代理） | `lx.request(url, options, callback)`（宿主代理） |
+| 加密 | 无固定要求 | `lx.utils.crypto` 提供 `md5` / `aesEncrypt` / `rsaEncrypt` / `randomBytes` |
+| 搜索 | 有 `search` | **协议里没有 search**，只负责取址 |
+
+统一入口 `hs_call(id, method, argsJson)`，method 只有 `search` / `resolve` / `lyric` / `pic`：
+
+```
+Dart  ── halite/sources ──►  原生插件  ──►  halite_script.h (QuickJS)
+                                            ├─ bootstrap_musicfree.js  CommonJS + fetch 注入
+                                            └─ bootstrap_lx.js         lx / EVENT_NAMES / crypto 注入
+```
+
+取链策略：LX 音源没有搜索能力，所以搜索走 MusicFree 插件或自建搜索源；
+播放时按「曲目所属源 → 有能力且平台匹配的源」依次尝试解析，任一失败静默回落。
+曲目对象保留插件返回的完整 `musicItem`（`songmid` / `hash` / `albumId` 等）在 `extra` 里，
+LX 脚本需要这些平台专属 id 时不会被裁掉。
+
+### 音质映射（宿主统一值 → 协议值）
+
+| Halite | 展示 | LX `info.type` | MusicFree key |
+| --- | --- | --- | --- |
+| lq | 流畅 | `128k` | low |
+| sq | 标准 | `192k` | standard |
+| hq | 高品 | `320k` | high |
+| lossless | 无损 | `flac` | super |
+| hires | Hi-Res | `flac24bit` | super |
+
+LX 脚本 `qualitys` 声明的合法值为 `128k` / `320k` / `flac` / `flac24bit`。
+
+### 预算核算（约束：内存 < 100 MB、存储 < 100 MB）
+
+| 项 | 估算 |
+| --- | --- |
+| QuickJS 静态链接进二进制 | +0.3–0.8 MB（strip 后） |
+| 每音源 JSContext | 约 1–3 MB，共用单个 JSRuntime，硬上限 16 MB |
+| 音源脚本 | 用户导入的文本，几十 KB，**不打进安装包** |
+| 宿主 HTTP 代理 | 复用系统网络栈（WinHTTP / NSURLSession / OkHttp），不打包 curl/openssl 发行文件 |
+| 图片缓存 | 上限 12 张 / 24 MB（`main.dart` 里设定），封面按需取不常驻 |
+| 解码缓冲 | 原生侧环形缓冲 < 4 MB，Dart 侧不持有 PCM |
+| 窗口亚克力 | 系统合成器 / GPU 完成，Dart 侧不生成大位图 |
+| 典型常驻内存 | 桌面约 45–70 MB，移动端约 35–60 MB（取决于解码器与系统 Flutter 引擎） |
+
+## 目录
+
+```
+.github/workflows/
+  ci.yml                    PR 门禁 + 可复用验证作业
+  build.yml                 五平台构建 + 自动发 Release
+lib/                        Dart UI 与状态层（models / bridge / player / sources / acrylic / theme / app）
+native/
+  halite_script.h/c         统一音源适配层 + 协议自检 CLI
+  bootstrap_*.js            两套协议的宿主环境注入
+  CMakeLists.txt            跨平台 CMake（含 Android SHARED 产物）
+  PLATFORMS.md              五平台原生实现契约
+  examples/                示例插件、示例音源脚本、HTTP 链路自检
+  bin/halite_script         已编译的 Linux 自检原型
+tools/
+  fetch_quickjs.sh          拉取 quickjs-ng（CI 缓存配合）
+  verify_sources.sh         8 项协议自检（CI 与本地共用）
+  link_native.py            把静态库链入生成的桌面 runner
+```
+
+## 已经跑通的验证（Linux x86_64，gcc 11 + quickjs-ng）
+
+C 适配层无外部依赖：MD5 用内置实现（结果与 OpenSSL 一致），随机数用系统 CSPRNG
+（POSIX `/dev/urandom`、Windows `BCryptGenRandom`），curl 版 HTTP 代理只在 POSIX 自检里启用。
+
+```bash
+bash tools/fetch_quickjs.sh
+cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DHALITE_BUILD_CLI=ON
+cmake --build build/native --parallel 2
+bash tools/verify_sources.sh build/native/halite_script_cli
+```
+
+`verify_sources.sh` 共 8 项断言，本地实测 `ALL 8 CHECKS PASSED`：
+
+```
+mf descriptor → {"kind":"musicfree","capabilities":["search","getMediaSource","getLyric"],...}
+mf search    → {"data":[{"title":"曹操 (示例结果)","id":"mf-001",...}]}
+mf resolve   → {"url":"https://example.invalid/audio/mf-001.mp3","headers":{...}}
+mf lyric     → {"rawLrc":"[00:00.00] Halite 音源适配层已就绪"}
+lx descriptor→ {"kind":"lxmusic","platforms":["kw"],"qualitys":["128k","320k","flac"],...}
+lx resolve   → {"url":"https://example.invalid/kw/123?q=flac&sig=902fbdd2b1df0c4f70b4a5d23525e932"}
+lx search    → {"error":"LX 音源协议没有 search 动作：..."}
+http 代理    → {"url":"https://example.invalid/stream.mp3?id=mf-001"}
+```
+
+## 合规说明
+
+应用**不内置任何可播放音源**。MusicFree 插件与 LX Music 音源脚本均由用户自行导入，
+脚本运行在受控的 QuickJS 沙箱中，只能经宿主代理发起网络请求；请自行鉴别第三方脚本的安全性，
+并遵守所用音源的服务条款与版权要求。
+
+## 参考
+
+- QuickJS 官方主页与文档：https://bellard.org/quickjs/
+- LX Music 自定义源脚本编写说明：http://lxmusic.toside.cn/mobile/custom-source
+- LX 兼容协议（音质/事件/网络）：https://sakura-player.pyabunny.com/plugins/lx.html
+- MusicFree 插件机制简介：https://musicfree.catcat.work/plugin/introduction.html
+- MusicFree 基本媒体类型：https://musicfree.catcat.work/plugin/basic-type

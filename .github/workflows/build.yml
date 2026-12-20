@@ -1,0 +1,274 @@
+name: build
+
+# 五平台产物：Windows exe(zip) / Android apk / Linux / macOS / iOS(未签名 ipa)。
+# 触发：打 v* 标签、手动运行；PR 只跑 ci.yml 的门禁，不烧构建机时。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "只构建某个平台（留空=全部）"
+        type: choice
+        default: all
+        options: [all, windows, android, linux, macos, ios]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QUICKJS_CACHE_VERSION: v1
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  build-windows:
+    name: Windows x64 exe
+    needs: verify
+    if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'windows' || github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: native/third_party/quickjs
+          key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
+
+      - name: 拉取 QuickJS
+        shell: bash
+        run: bash tools/fetch_quickjs.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # 仓库只维护 lib/ 与 native/，平台 runner 由 CI 现场生成，避免提交大段模板代码。
+      - name: 生成 Windows runner
+        run: flutter create . --platforms=windows --project-name halite --org dev.halite
+
+      - name: 编译 QuickJS 音源宿主静态库
+        run: |
+          cmake -S native -B native/build -A x64 -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/build --config Release --parallel 2
+
+      - name: 把音源宿主链入 Runner.exe
+        run: python tools/link_native.py windows
+
+      - name: 构建 exe
+        run: flutter build windows --release
+
+      - name: 打包
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Halite-Windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Halite-Windows-x64
+          path: Halite-Windows-x64.zip
+          if-no-files-found: error
+
+  build-android:
+    name: Android arm64 apk
+    needs: verify
+    if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'android' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: native/third_party/quickjs
+          key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 生成 Android runner
+        run: flutter create . --platforms=android --project-name halite --org dev.halite
+
+      - name: 安装 NDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_NDK_VERSION=26.3.11579264" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/26.3.11579264" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: NDK 编译 libhalite_script.so
+        run: |
+          cmake -S native -B build/android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release -DHALITE_BUILD_CLI=OFF
+          cmake --build build/android --parallel 2
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp build/android/jniLibs/arm64-v8a/libhalite_script.so android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: 构建 apk
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: 重命名产物
+        run: cp build/app/outputs/flutter-apk/app-release.apk Halite-android-arm64.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Halite-android-arm64
+          path: Halite-android-arm64.apk
+          if-no-files-found: error
+
+  build-linux:
+    name: Linux x64
+    needs: verify
+    if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'linux' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: native/third_party/quickjs
+          key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
+
+      - name: 安装 Linux 构建依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang cmake ninja-build libgtk-3-dev liblzma-dev libsecret-1-dev
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 生成 Linux runner
+        run: flutter create . --platforms=linux --project-name halite --org dev.halite
+
+      - name: 编译 QuickJS 音源宿主静态库
+        run: |
+          cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/build --parallel 2
+
+      - name: 把音源宿主链入 runner
+        run: python3 tools/link_native.py linux
+
+      - name: 构建
+        run: flutter build linux --release
+
+      - name: 打包
+        run: tar czf Halite-Linux-x64.tar.gz -C build/linux/x64/release/bundle .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Halite-Linux-x64
+          path: Halite-Linux-x64.tar.gz
+          if-no-files-found: error
+
+  build-macos:
+    name: macOS app
+    needs: verify
+    if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'macos' || github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: native/third_party/quickjs
+          key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
+
+      - name: 拉取 QuickJS
+        run: bash tools/fetch_quickjs.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 生成 macOS runner
+        run: flutter create . --platforms=macos --project-name halite --org dev.halite
+
+      # 验证 C 适配层能在 Apple 工具链下编译；链入 Xcode 工程按 native/PLATFORMS.md 契约。
+      - name: 编译 QuickJS 音源宿主静态库
+        run: |
+          cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/build --parallel 2
+
+      - name: 构建 app
+        run: flutter build macos --release
+
+      - name: 打包
+        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Halite.app Halite-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Halite-macOS
+          path: Halite-macOS.zip
+          if-no-files-found: error
+
+  build-ios:
+    name: iOS 未签名 ipa
+    needs: verify
+    if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'ios' || github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 生成 iOS runner
+        run: flutter create . --platforms=ios --project-name halite --org dev.halite
+
+      - name: 构建（跳过签名）
+        run: flutter build ios --release --no-codesign
+
+      - name: 打成未签名 ipa
+        run: |
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr Halite-iOS-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Halite-iOS-unsigned
+          path: Halite-iOS-unsigned.ipa
+          if-no-files-found: error
+
+  release:
+    name: 发布 Release
+    needs: [build-windows, build-android, build-linux, build-macos, build-ios]
+    if: startsWith(github.ref, 'refs/tags/v') && (inputs.only == '' || inputs.only == 'all' || github.event_name == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 列出产物
+        run: ls -lh dist/
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

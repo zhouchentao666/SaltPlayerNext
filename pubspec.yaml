@@ -1,0 +1,24 @@
+name: halite
+description: "Halite Player - a lightweight, native-rendered cross-platform music player."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # 刻意不引入任何第三方 package：
+  # 1) 无 WebView / 无 Web 引擎；2) 无状态管理、无图片缓存、无音频插件；
+  # 所有原生能力（解码、媒体库、窗口特效）走 MethodChannel 由各平台自实现，
+  # 以保证安装包与常驻内存压在 100 MB 以内。
+  # 仅使用 flutter SDK 自带的 foundation / widgets / material / services / dart:ui。
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  # 无 assets：图标全部用 IconData 绘制，封面由原生侧按 coverKey 提供字节流，
+  # 避免把示例图片/字体打进包里。字体使用系统字体（SF Pro / Segoe / Noto / MiSans）。
