@@ -18,6 +18,19 @@ if(NOT EXISTS ${QJS}/quickjs.c)
   message(FATAL_ERROR "请先执行 bash tools/fetch_quickjs.sh 拉取 QuickJS 源码")
 endif()
 
+# quickjs-ng 官方 CMakeLists 第 9-11 行就是这两句：
+#   set(CMAKE_C_STANDARD_REQUIRED ON)
+#   set(CMAKE_C_STANDARD 11)
+# 少了它，MSVC 不定义 __STDC_VERSION__，其 vcruntime_c11_stdatomic.h 会报
+#   error C1189: "C atomics require C11 or later"
+# 即使加了 /experimental:c11atomics 也没用（check_c_compiler_flag 只测 flag 能否被接受）。
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# quickjs-ng 官方 CMake 全局加的 define：影响 quickjs.h 里 JS_LIBC_EXTERN 的 declspec 行为。
+add_compile_definitions(QUICKJS_NG_BUILD)
+
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 foreach(cfg IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
   set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${cfg} "${CMAKE_BINARY_DIR}/lib")
@@ -31,16 +44,27 @@ add_library(quickjs STATIC
 )
 target_include_directories(quickjs PUBLIC ${QJS})
 if(MSVC)
-  # quickjs-ng 用 <stdatomic.h>；MSVC 必须开 /experimental:c11atomics，
-  # 否则编 quickjs.c 直接报 C1083（Windows CI 第一次就挂在这里）。
-  # 官方 CMakeLists 也是用 check_c_compiler_flag 探测后加这个 flag。
-  include(CheckCCompilerFlag)
-  check_c_compiler_flag("/experimental:c11atomics" QJS_HAVE_C11ATOMICS)
-  if(QJS_HAVE_C11ATOMICS)
-    target_compile_options(quickjs PRIVATE /experimental:c11atomics)
+  # quickjs.c 里 CONFIG_ATOMICS 分支会 #include "quickjs-c-atomics.h" -> <stdatomic.h>。
+  # MSVC 19.52 (VS 18 2026) 需要同时满足：
+  #   /std:c11                 让 __STDC_VERSION__ = 201112L（否则 C1189）
+  #   /experimental:c11atomics 打开 C11 atomics 支持
+  # 用 check_c_source_compiles 真编一次 stdatomic，configure 阶段就能确证，
+  # 不用等 27 秒后在 build 阶段才炸。
+  include(CheckCSourceCompiles)
+  set(CMAKE_REQUIRED_FLAGS "/std:c11 /experimental:c11atomics")
+  check_c_source_compiles("
+    #include <stdatomic.h>
+    int main(void) { atomic_int x = 0; atomic_fetch_add(&x, 1); return 0; }
+  " QJS_HAVE_WORKING_STDATOMIC)
+  unset(CMAKE_REQUIRED_FLAGS)
+  if(NOT QJS_HAVE_WORKING_STDATOMIC)
+    message(FATAL_ERROR "MSVC 下 <stdatomic.h> 不可用：需要 /std:c11 + /experimental:c11atomics")
   endif()
-  target_compile_options(quickjs PRIVATE /wd4996 /wd4244 /wd4245 /wd4267 /wd4389)
-  target_compile_definitions(quickjs PRIVATE _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN)
+  target_compile_options(quickjs PRIVATE /std:c11 /experimental:c11atomics
+    /wd4996 /wd4244 /wd4245 /wd4267 /wd4389)
+  target_compile_definitions(quickjs PRIVATE
+    _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE
+    WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
 else()
   target_compile_definitions(quickjs PRIVATE _GNU_SOURCE)
   target_link_libraries(quickjs PUBLIC m)

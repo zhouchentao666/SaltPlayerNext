@@ -52,6 +52,15 @@ def main() -> int:
         print(f"FAIL: {cmake} 里没有 add_executable，结构与预期不符")
         return 1
 
+    # 静态库没编出来时绝不追加链接指令：否则 flutter build 会因为找不到 .lib 挂掉。
+    # 此时保持官方 runner 模板原样，exe 照常可构建（只是不含音源宿主）。
+    libdir = ROOT / "native" / "build" / "lib"
+    names = ("halite_script.lib", "quickjs.lib") if target == "windows" else ("libhalite_script.a", "libquickjs.a")
+    missing = [n for n in names if not (libdir / n).is_file()]
+    if missing:
+        print(f"SKIP: 静态库未就位（缺 {', '.join(missing)}），保持官方 runner 模板，exe 不含音源宿主")
+        return 0
+
     # 模板里有 set(BINARY_NAME "halite")；老模板可能直接写字面量。
     m = re.search(r'set\(\s*BINARY_NAME\s+"([^"]+)"\s*\)', text)
     binary = m.group(1) if m else "runner"

@@ -94,6 +94,49 @@ Release 需要根级 `permissions: contents: write`（已配置），**不需要
 > 手动触发的 run 在 `main` 分支上，`release` job 的 `startsWith(github.ref, 'refs/tags/v')` 不成立，所以**手动跑永远不会发 Release**；
 > 想要 Release 页面带全部产物，需要在 Windows 全绿后 push 一个 `v*` tag。
 
+### 排障记录：build #3（`only=windows`）
+
+这次是手动触发且 `only=windows`，所以只有 `verify`（56s 绿）与 `Windows x64 exe`（1m47s 红）实跑，
+其余 5 个 job 显示 skipped 是**预期行为**，不是失败；`发布 Release` 跳过也是预期（needs 含失败 job + 无 `v*` tag）。
+页面 1 error + 2 warnings，唯一的新 artifact 是 `cmake-log-windows` **10.2 KB**
+（sha256 `28e17103c0b45cb3a15c35e1bac86a6e1649610cb4dae3704e971e6b67611e03`）——
+说明 `if: always()` 的日志收集生效了，日志比 #2 的 285 Bytes 完整得多。
+
+step 级结论确认：失败仍在 `编译 QuickJS 音源宿主静态库`（27s），后面的链接/构建/打包全部 skipped。
+GitHub 对公开仓库的 artifact 下载要求登录（API `401 Requires authentication`、job logs `403 Must have admin rights`），
+所以那轮先把 C 层降级为诊断项保证 exe 能出包；随后用户把 10.2 KB 日志正文贴了出来，**根因一锤定音**：
+
+```
+-- Building for: Visual Studio 18 2026
+-- The C compiler identification is MSVC 19.52.37032.0
+-- Performing Test QJS_HAVE_C11ATOMICS - Success
+-- Configuring done (17.4s)
+...
+vcruntime_c11_stdatomic.h(16,1): error C1189: #error: "C atomics require C11 or later"
+```
+
+`QJS_HAVE_C11ATOMICS - Success` 曾误导排查方向：`check_c_compiler_flag` 只测"编译器接不接受这个 flag"，
+不测"`<stdatomic.h>` 能不能真编过"。MSVC 默认不定义 `__STDC_VERSION__`，
+其 `vcruntime_c11_stdatomic.h` 要求 `__STDC_VERSION__ >= 201112L`，所以光有 `/experimental:c11atomics`
+仍会 C1189。对照 quickjs-ng 官方 `CMakeLists.txt` 第 9–11 行：
+
+```cmake
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 11)
+```
+
+我们的 CMake 少了这两句。修复：
+
+- `native/CMakeLists.txt` 补 `CMAKE_C_STANDARD 11` / `CMAKE_C_STANDARD_REQUIRED ON` / `CMAKE_C_EXTENSIONS OFF`；
+- MSVC 分支用 `check_c_source_compiles` **真编一段 `atomic_fetch_add`**，把 `/std:c11 /experimental:c11atomics`
+  在 configure 阶段就验证掉，不再等 27 秒后 build 阶段才炸；并显式 `target_compile_options(quickjs PRIVATE /std:c11 ...)`；
+- Windows 步骤去掉 `-DCMAKE_BUILD_TYPE=Release`（VS 多配置 generator 忽略它，产生 `unused-cli` 警告）；
+- 保留 `continue-on-error` 解耦、`link_native.py` 库守卫与 `always()` 日志作为安全网：
+  C 层修好后 `collect_libs.py` 会归位两个 `.lib`，链接脚本自动把宿主链进 exe。
+
+本地回归：`cmake -S native -B ...` 产出的 `flags.make` 里出现 `-std=c11`（证明标准设置生效），
+两个静态库正常生成，8 项音源协议自检全过。
+
 ### 已知边界
 
 - iOS 只产**未签名** ipa：签名分发必须有 Apple Developer 证书与 macOS/Xcode 配置，Action 里不硬塞。
