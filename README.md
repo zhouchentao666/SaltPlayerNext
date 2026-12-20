@@ -137,6 +137,48 @@ set(CMAKE_C_STANDARD 11)
 本地回归：`cmake -S native -B ...` 产出的 `flags.make` 里出现 `-std=c11`（证明标准设置生效），
 两个静态库正常生成，8 项音源协议自检全过。
 
+### 排障记录：verify 门禁（`CMAKE_C_EXTENSIONS OFF` 的副作用）
+
+这轮挂的**不是 Windows**，而是 `ci.yml` 的「编译 halite_script_cli」步骤（27s，ubuntu-latest / GCC 15.2.0）：
+`needs: verify` 一红，`build.yml` 的 5 个平台 job 全部 skipped，所以页面上看不到任何安装包，属于预期连锁。
+
+```
+native/halite_script.c:108:46: error: implicit declaration of function 'strdup'
+native/halite_script.c:108:46: error: returning 'int' from a function with return type 'char *'
+```
+
+上一轮为了修 MSVC C1189 加了 `CMAKE_C_EXTENSIONS OFF`，等价于严格 `-std=c11`
+（本地 `flags.make` 显示 `-O3 -DNDEBUG -std=c11`）。glibc 在 `__STRICT_ANSI__` 下
+不再从 `<string.h>` 声明 POSIX 的 `strdup`；GCC 14+ 又把 `implicit-function-declaration`
+从 warning 升级为 error，于是两个错误一起爆。之前本地 gcc 11 默认 `gnu11`，
+且 `halite_script_cli` target 单独挂了 `_GNU_SOURCE`，所以只有 STATIC 库 target 中招——
+日志里 `[88%] Built target halite_script_cli` 成功、STATIC 库失败，正好印证。
+
+修复（不靠加宏掩盖，直接去掉依赖）：
+
+```c
+/* 不用 strdup：POSIX 而非 ISO C，MSVC 里叫 _strdup */
+static char *xstrdup(const char *s) {
+    s = s ? s : "";
+    size_t n = strlen(s) + 1;
+    char *p = malloc(n);
+    if (p) memcpy(p, s, n);
+    return p;
+}
+```
+
+同时把 `snprintf(err, sizeof(err), "cannot read %s", path)` 改成 `%.900s`，
+消掉日志里那条 `-Wformat-truncation` 警告，避免下次换编译器又被噪音干扰。
+
+本地回归三重验证：
+`gcc -std=c11 -Werror=implicit-function-declaration -Werror=int-conversion` 直接编译通过；
+CMake 完整构建（两个 target 的 `flags.make` 都是 `-std=c11`、无 `_GNU_SOURCE`，
+与 CI 配置一致）三个 target 全部 `Built target`；8 项音源协议自检全过。
+
+> 经验：`CMAKE_C_STANDARD 11` 是修 MSVC 的正解，但 `CMAKE_C_EXTENSIONS OFF`
+> 会顺手收紧 POSIX 可见性；写跨平台 C 时，凡是 `strdup` / `strcasecmp` /
+> `getline` 这类 POSIX-only 函数都值得换成纯 ISO C 实现，别依赖 glibc 扩展。
+
 ### 已知边界
 
 - iOS 只产**未签名** ipa：签名分发必须有 Apple Developer 证书与 macOS/Xcode 配置，Action 里不硬塞。

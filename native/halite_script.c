@@ -105,7 +105,16 @@ static const char *bootstrap_file(HS_Kind kind) {
 
 /* ---------- 小工具 ---------- */
 
-static char *xstrdup(const char *s) { return strdup(s ? s : ""); }
+/* 不用 strdup：它是 POSIX 而非 ISO C，严格 -std=c11（CMAKE_C_EXTENSIONS OFF）
+ * 下 glibc 不在 <string.h> 声明它，MSVC 里又只叫 _strdup。
+ * 自己 malloc+memcpy，五平台通用，零外部依赖。 */
+static char *xstrdup(const char *s) {
+    s = s ? s : "";
+    size_t n = strlen(s) + 1;
+    char *p = malloc(n);
+    if (p) memcpy(p, s, n);
+    return p;
+}
 
 static char *json_escape(const char *s) {
     if (!s) return xstrdup("");
@@ -457,7 +466,7 @@ int hs_load(HS_Host *h, HS_Kind kind, const char *script, const char *id, char *
     char path[1024];
     snprintf(path, sizeof(path), "%s/%s", g_bootstrap_dir, bootstrap_file(kind));
     char *boot = read_file(path, NULL);
-    if (!boot) { snprintf(err, sizeof(err), "cannot read %s", path); goto fail; }
+    if (!boot) { snprintf(err, sizeof(err), "cannot read %.900s", path); goto fail; }
     if (eval_str(ctx, boot, "halite-bootstrap.js", err, sizeof(err))) { free(boot); goto fail; }
     free(boot);
 
