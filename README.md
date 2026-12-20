@@ -48,6 +48,28 @@ Release 需要根级 `permissions: contents: write`（已配置），**不需要
 缓存：QuickJS 源码（`native/third_party/quickjs`，key `quickjs-src-<OS>-v1`）、Flutter SDK（`flutter-action` 自带 cache）。
 想强制刷新 QuickJS，把 `build.yml` 里的 `QUICKJS_CACHE_VERSION` 与 `ci.yml` 里的 key 后缀一起 bump。
 
+### 排障记录：首个 `workflow_dispatch` build #1
+
+首次手动触发的结果：`verify` 绿、`macOS app` 绿（产出 16.5 MB `Halite-macOS`），
+`Windows x64 exe` / `Android arm64 apk` / `Linux x64` 红，`iOS` 排队未完成，`发布 Release` 因 `needs` 失败被跳过。
+所以用 `actions/runs/<id>/jobs` 的 step 级结论定位到三处：
+
+| Job | 失败步骤 | 根因 | 修复 |
+| --- | --- | --- | --- |
+| Linux x64 | `把音源宿主链入 runner`（0 秒挂） | `link_native.py` 硬编码 `target_link_libraries(runner ...)`；Flutter 官方模板的 target 是 `${BINARY_NAME}`（= `--project-name halite`），脚本检查字符串不存在直接 `FAIL: 结构与预期不符` | 改为追加 `${BINARY_NAME}`，只检查 `add_executable` 存在；已用 Flutter `stable` 分支的真实 `linux.tmpl` / `windows.tmpl` runner CMakeLists 做本地回归 |
+| Windows x64 exe | `编译 QuickJS 音源宿主静态库` | quickjs-ng 使用 `<stdatomic.h>`，MSVC 必须开 `/experimental:c11atomics`（官方 CMakeLists 里 `xcheck_add_c_compiler_flag` 就是干这个的），我们的 CMake 没加，编 `quickjs.c` 报 C1083 | CMake 里 `check_c_compiler_flag("/experimental:c11atomics")` 探测后加到 `quickjs`，同时补 CRT 弃用告警屏蔽；generator 改为明确 `-G "Visual Studio 17 2022" -A x64` |
+| Android arm64 apk | `NDK 编译 libhalite_script.so` | 依赖 `sdkmanager` 现场装指定 NDK 版本，路径不确定 | 改为优先探测 runner 预装 NDK（校验 `build/cmake/android.toolchain.cmake` 存在），装新版本只作兜底 |
+
+顺带做的三件加固：
+- 静态库统一输出到 `native/build/lib`（含 `CMAKE_ARCHIVE_OUTPUT_DIRECTORY_<CONFIG>` 覆盖 VS 多配置 generator 的 `Release/` 子目录），桌面 runner 链接路径不再分平台猜；
+- 三个易挂 job 的 CMake 步骤 `set -eo pipefail` + `tee cmake-<platform>.log`，**失败时自动上传 `cmake-log-<platform>` artifact**，下次再挂直接看日志，不用猜；
+- `actions/setup-java` 升到 v5，消掉弃用告警。
+
+> `actions/checkout@v4` / `actions/cache@v4` 的 "Node.js 20 is deprecated ... forced to run on Node.js 24" 是 runner 的强制升级提示，不影响结果，可以忽略。
+
+本地复现验证：`cmake -S native -B ... -DHALITE_BUILD_CLI=ON` 产出 `lib/libquickjs.a` + `lib/libhalite_script.a`，
+`tools/verify_sources.sh` 8 项全过，`link_native.py` 对真实 Flutter 模板幂等追加成功。
+
 ### 已知边界
 
 - iOS 只产**未签名** ipa：签名分发必须有 Apple Developer 证书与 macOS/Xcode 配置，Action 里不硬塞。

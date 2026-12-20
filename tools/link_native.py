@@ -1,30 +1,35 @@
 #!/usr/bin/env python3
 """把 halite_script 静态库链入 Flutter 生成的桌面 runner（幂等）。
 
-CI 里 `flutter create` 会现场生成 windows/ 与 linux/ runner，本脚本在构建前
-向各自的 CMakeLists.txt 追加链接指令，让 exe / runner 真正带上 QuickJS 音源宿主。
+CI 里 `flutter create --project-name halite` 会现场生成 windows/ 与 linux/ runner。
+Flutter 官方模板的 target 名是 `${BINARY_NAME}`（= projectName），**不是 `runner`**；
+旧版本这里硬编码 `runner` 导致 Linux/Windows 的链接步骤秒挂。
 
 用法：python3 tools/link_native.py windows|linux
 """
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MARKER = "# --- Halite native script host (added by CI) ---"
 
+# 静态库由 native/CMakeLists.txt 统一输出到 build/lib（含 VS 多配置 generator）。
+LIBDIR = "${HALITE_NATIVE_DIR}/build/lib"
+
 BLOCKS = {
     "windows": """set(HALITE_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../native")
-target_include_directories(runner PRIVATE "${HALITE_NATIVE_DIR}")
-target_link_libraries(runner PRIVATE
-  "${HALITE_NATIVE_DIR}/build/Release/halite_script.lib"
-  "${HALITE_NATIVE_DIR}/build/Release/quickjs.lib"
+target_include_directories(${BINARY_NAME} PRIVATE "${HALITE_NATIVE_DIR}")
+target_link_libraries(${BINARY_NAME} PRIVATE
+  "{libdir}/halite_script.lib"
+  "{libdir}/quickjs.lib"
   bcrypt)
 """,
     "linux": """set(HALITE_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../native")
-target_include_directories(runner PRIVATE "${HALITE_NATIVE_DIR}")
-target_link_libraries(runner PRIVATE
-  "${HALITE_NATIVE_DIR}/build/libhalite_script.a"
-  "${HALITE_NATIVE_DIR}/build/libquickjs.a"
+target_include_directories(${BINARY_NAME} PRIVATE "${HALITE_NATIVE_DIR}")
+target_link_libraries(${BINARY_NAME} PRIVATE
+  "{libdir}/libhalite_script.a"
+  "{libdir}/libquickjs.a"
   m pthread dl)
 """,
 }
@@ -43,11 +48,20 @@ def main() -> int:
     if MARKER in text:
         print("already linked")
         return 0
-    if "target_link_libraries(runner" not in text:
-        print(f"FAIL: {cmake} 结构与预期不符")
+    if "add_executable" not in text:
+        print(f"FAIL: {cmake} 里没有 add_executable，结构与预期不符")
         return 1
-    cmake.write_text(text.rstrip() + "\n\n" + MARKER + "\n" + BLOCKS[target], encoding="utf-8")
-    print(f"linked halite_script into {cmake}")
+
+    # 模板里有 set(BINARY_NAME "halite")；老模板可能直接写字面量。
+    m = re.search(r'set\(\s*BINARY_NAME\s+"([^"]+)"\s*\)', text)
+    binary = m.group(1) if m else "runner"
+    if "${BINARY_NAME}" not in text and f"({binary}" not in text:
+        print(f"WARN: 未识别到 {binary} 的 target，仍按模板写法追加")
+
+    # 用 replace 而非 format：CMake 的 ${...} 会被 format 当成占位符。
+    block = BLOCKS[target].replace("{libdir}", LIBDIR)
+    cmake.write_text(text.rstrip() + "\n\n" + MARKER + "\n" + block, encoding="utf-8")
+    print(f"linked halite_script into {cmake} (BINARY_NAME={binary})")
     return 0
 
 
