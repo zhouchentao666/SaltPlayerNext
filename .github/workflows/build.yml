@@ -54,6 +54,11 @@ jobs:
       - name: 生成 Windows runner
         run: flutter create . --platforms=windows --project-name saltplayernext --org dev.saltplayernext
 
+      # 去掉系统标题栏（WS_OVERLAPPEDWINDOW），接通自绘标题栏的窗口动作。
+      # 必须在 link_native.py 之前跑：两者都会改 runner/CMakeLists.txt。
+      - name: 自定义标题栏原生补丁
+        run: python tools/patch_windows_runner.py
+
       # 诊断性步骤：C 层编译失败不阻塞 exe 出包（原生 MethodChannel 尚未实现，
       # 静态库当前也没有调用方，链不进去不影响 app 功能；日志始终上传供排障）。
       - name: 编译 QuickJS 音源宿主静态库

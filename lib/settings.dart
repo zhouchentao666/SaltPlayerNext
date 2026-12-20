@@ -4,10 +4,16 @@ import 'models.dart';
 import 'sources.dart';
 import 'theme.dart';
 
-/// 设置页：分组卡片 + 行内图标 + 右箭头，观感对齐 Salt Player 设置页。
+/// 设置页：点击条目**整页切换**到子界面（带返回箭头），不在列表下方展开详情。
 /// 不含"创意工坊"入口；音源导入统一走主界面的"音源管理"。
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.sources, required this.showHqBadge, required this.onHqBadgeChanged, this.onOpenSources});
+  const SettingsPage({
+    super.key,
+    required this.sources,
+    required this.showHqBadge,
+    required this.onHqBadgeChanged,
+    this.onOpenSources,
+  });
 
   final SourceController sources;
   final bool showHqBadge;
@@ -39,6 +45,15 @@ const List<List<_Entry>> _groups = <List<_Entry>>[
   ],
 ];
 
+String _labelOf(String key) {
+  for (final g in _groups) {
+    for (final e in g) {
+      if (e.key == key) return e.label;
+    }
+  }
+  return '设置';
+}
+
 class _SettingsPageState extends State<SettingsPage> {
   String? active;
   double lyricSize = 15;
@@ -47,193 +62,99 @@ class _SettingsPageState extends State<SettingsPage> {
   bool reduceAnimation = false;
   bool showScriptLog = false;
 
+  void _back() => setState(() => active = null);
+
   @override
   Widget build(BuildContext context) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: TextScaler.linear(largeFont ? 1.15 : 1.0),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 22, 24, 18),
-              child: Text('设置', style: AppTheme.pageTitle),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(26, 0, 26, 24),
-                children: [
-                  for (final group in _groups) ...[
-                    _Card(
-                      entries: group,
-                      active: active,
-                      onTap: (key) => setState(() => active = active == key ? null : key),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (active != null)
-                    _Detail(
-                      key: ValueKey<String>(active!),
-                      entryKey: active!,
-                      sources: widget.sources,
-                      showHqBadge: widget.showHqBadge,
-                      onHqBadgeChanged: widget.onHqBadgeChanged,
-                      lyricSize: lyricSize,
-                      onLyricSize: (v) => setState(() => lyricSize = v),
-                      language: language,
-                      onLanguage: (v) => setState(() => language = v),
-                      largeFont: largeFont,
-                      onLargeFont: (v) => setState(() => largeFont = v),
-                      reduceAnimation: reduceAnimation,
-                      onReduceAnimation: (v) => setState(() => reduceAnimation = v),
-                      showScriptLog: showScriptLog,
-                      onShowScriptLog: (v) => setState(() => showScriptLog = v),
-                      onOpenSources: widget.onOpenSources,
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        child: active == null ? _home() : _detail(),
       );
-}
 
-class _Card extends StatelessWidget {
-  const _Card({required this.entries, required this.active, required this.onTap});
+  // ---------------- 一级界面 ----------------
 
-  final List<_Entry> entries;
-  final String? active;
-  final ValueChanged<String> onTap;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppTheme.cardBorder, width: 0.8),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Column(
-            children: [
-              for (int i = 0; i < entries.length; i++) ...[
-                if (i > 0)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 48),
-                    child: Divider(height: 1),
-                  ),
-                _Row(entry: entries[i], selected: active == entries[i].key, onTap: () => onTap(entries[i].key)),
-              ],
-            ],
+  Widget _home() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 22, 24, 18),
+            child: Text('设置', style: AppTheme.pageTitle),
           ),
-        ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(26, 0, 26, 24),
+              children: [
+                for (final group in _groups) ...[
+                  _Card(
+                    entries: group,
+                    onTap: (key) => setState(() => active = key),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+              ],
+            ),
+          ),
+        ],
       );
-}
 
-class _Row extends StatefulWidget {
-  const _Row({required this.entry, required this.selected, required this.onTap});
+  // ---------------- 二级界面 ----------------
 
-  final _Entry entry;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  State<_Row> createState() => _RowState();
-}
-
-class _RowState extends State<_Row> {
-  bool hover = false;
-
-  @override
-  Widget build(BuildContext context) => MouseRegion(
-        onEnter: (_) => setState(() => hover = true),
-        onExit: (_) => setState(() => hover = false),
-        child: InkWell(
-          onTap: widget.onTap,
-          child: Container(
-            height: 46,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            color: widget.selected
-                ? AppTheme.accentSoft
-                : (hover ? AppTheme.hover : Colors.transparent),
+  Widget _detail() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 24, 14),
             child: Row(children: [
-              Icon(widget.entry.icon, size: 18, color: widget.selected ? AppTheme.accent : AppTheme.inkSub),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  widget.entry.label,
-                  style: AppTheme.settingsRow.copyWith(color: widget.selected ? AppTheme.accent : AppTheme.ink),
+              Tooltip(
+                message: '返回',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: _back,
+                  child: const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(Icons.arrow_back, size: 19, color: AppTheme.inkSub),
+                  ),
                 ),
               ),
-              Icon(Icons.chevron_right, size: 16, color: AppTheme.inkFaint),
+              const SizedBox(width: 12),
+              Text(_labelOf(active!), style: AppTheme.pageTitle),
             ]),
           ),
-        ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(26, 0, 26, 24),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.cardBorder, width: 0.8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: _detailContent(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       );
-}
 
-/// 点击条目后展开的详情卡。可操作项里，音质与 HQ 标签是全局生效的；
-/// 其余标注为「本次会话」「需原生侧实现」，不假装已经落盘或已接通。
-class _Detail extends StatelessWidget {
-  const _Detail({
-    super.key,
-    required this.entryKey,
-    required this.sources,
-    required this.showHqBadge,
-    required this.onHqBadgeChanged,
-    required this.lyricSize,
-    required this.onLyricSize,
-    required this.language,
-    required this.onLanguage,
-    required this.largeFont,
-    required this.onLargeFont,
-    required this.reduceAnimation,
-    required this.onReduceAnimation,
-    required this.showScriptLog,
-    required this.onShowScriptLog,
-    this.onOpenSources,
-  });
-
-  final String entryKey;
-  final SourceController sources;
-  final bool showHqBadge;
-  final ValueChanged<bool> onHqBadgeChanged;
-  final double lyricSize;
-  final ValueChanged<double> onLyricSize;
-  final String language;
-  final ValueChanged<String> onLanguage;
-  final bool largeFont;
-  final ValueChanged<bool> onLargeFont;
-  final bool reduceAnimation;
-  final ValueChanged<bool> onReduceAnimation;
-  final bool showScriptLog;
-  final ValueChanged<bool> onShowScriptLog;
-  final VoidCallback? onOpenSources;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppTheme.cardBorder, width: 0.8),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: switch (entryKey) {
-            'about' => _about(),
-            'appearance' => _appearance(),
-            'lyric' => _lyric(),
-            'engine' => _engine(),
-            'tags' => _tags(),
-            'hotkeys' => _hotkeys(),
-            'language' => _language(),
-            'a11y' => _a11y(),
-            'lab' => _lab(),
-            _ => _thirdparty(),
-          },
-        ),
-      );
+  List<Widget> _detailContent() => switch (active!) {
+        'about' => _about(),
+        'appearance' => _appearance(),
+        'lyric' => _lyric(),
+        'engine' => _engine(),
+        'tags' => _tags(),
+        'hotkeys' => _hotkeys(),
+        'language' => _language(),
+        'a11y' => _a11y(),
+        'lab' => _lab(),
+        _ => _thirdparty(),
+      };
 
   List<Widget> _head(String title, String note) => <Widget>[
         Text(title, style: AppTheme.text(15, weight: FontWeight.w500)),
@@ -266,6 +187,7 @@ class _Detail extends StatelessWidget {
         _kv('背景', '纯白 #FFFFFF'),
         _kv('侧边栏', '#F7F8FA'),
         _kv('强调色', '#2F7BF6'),
+        _kv('标题栏', '自绘无边框，系统标题栏由原生侧移除'),
         const SizedBox(height: 12),
         Row(children: [
           for (final c in <Color>[AppTheme.accent, const Color(0xFF7C5CFA), const Color(0xFF12A594), const Color(0xFFE8862E)])
@@ -274,7 +196,7 @@ class _Detail extends StatelessWidget {
               child: Container(width: 20, height: 20, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
             ),
           const SizedBox(width: 8),
-          Text('主题色切换需原生侧提供持久化能力', style: AppTheme.subtitle),
+          Expanded(child: Text('主题色切换需原生侧提供持久化能力', style: AppTheme.subtitle)),
         ]),
       ];
 
@@ -285,8 +207,19 @@ class _Detail extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: SliderTheme(
-              data: SliderThemeData(trackHeight: 2, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6), overlayShape: const RoundSliderOverlayShape(overlayRadius: 12)),
-              child: Slider(value: lyricSize, min: 12, max: 22, divisions: 10, label: '${lyricSize.round()}', onChanged: onLyricSize),
+              data: SliderThemeData(
+                trackHeight: 2,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+              ),
+              child: Slider(
+                value: lyricSize,
+                min: 12,
+                max: 22,
+                divisions: 10,
+                label: '${lyricSize.round()}',
+                onChanged: (v) => setState(() => lyricSize = v),
+              ),
             ),
           ),
           Text('${lyricSize.round()}', style: AppTheme.meta),
@@ -303,9 +236,9 @@ class _Detail extends StatelessWidget {
           runSpacing: 8,
           children: Quality.values
               .map((q) => ChoiceChip(
-                    label: Text(q.label, style: AppTheme.text(12, color: sources.quality == q ? AppTheme.accent : AppTheme.inkSub)),
-                    selected: sources.quality == q,
-                    onSelected: (_) => sources.setQuality(q),
+                    label: Text(q.label, style: AppTheme.text(12, color: widget.sources.quality == q ? AppTheme.accent : AppTheme.inkSub)),
+                    selected: widget.sources.quality == q,
+                    onSelected: (_) => widget.sources.setQuality(q),
                   ))
               .toList(growable: false),
         ),
@@ -316,7 +249,7 @@ class _Detail extends StatelessWidget {
 
   List<Widget> _tags() => <Widget>[
         ..._head('标签', '控制曲目列表里的音质标记显示。'),
-        _switch('显示 HQ 标记', '在曲目名后显示高品质角标', showHqBadge, onHqBadgeChanged),
+        _switch('显示 HQ 标记', '在曲目名后显示高品质角标', widget.showHqBadge, widget.onHqBadgeChanged),
       ];
 
   List<Widget> _hotkeys() => <Widget>[
@@ -335,7 +268,7 @@ class _Detail extends StatelessWidget {
               .map((l) => ChoiceChip(
                     label: Text(l, style: AppTheme.text(12, color: language == l ? AppTheme.accent : AppTheme.inkSub)),
                     selected: language == l,
-                    onSelected: (_) => onLanguage(l),
+                    onSelected: (_) => setState(() => language = l),
                   ))
               .toList(growable: false),
         ),
@@ -343,17 +276,17 @@ class _Detail extends StatelessWidget {
 
   List<Widget> _a11y() => <Widget>[
         ..._head('无障碍', '以下开关在当前设置页即时预览。'),
-        _switch('大字体', '放大设置页文字', largeFont, onLargeFont),
-        _switch('减少动画', '记录偏好，过渡动画需主题层接入', reduceAnimation, onReduceAnimation),
+        _switch('大字体', '放大设置页文字', largeFont, (v) => setState(() => largeFont = v)),
+        _switch('减少动画', '记录偏好，过渡动画需主题层接入', reduceAnimation, (v) => setState(() => reduceAnimation = v)),
       ];
 
   List<Widget> _lab() => <Widget>[
         ..._head('实验室', '音源沙箱状态。'),
         _kv('脚本引擎', 'QuickJS（原生嵌入，无 WebView）'),
-        _kv('已装音源', '${sources.descriptors.length} 个'),
+        _kv('已装音源', '${widget.sources.descriptors.length} 个'),
         _kv('内存上限', '单 JSRuntime 16 MB'),
         const SizedBox(height: 8),
-        _switch('显示脚本日志', '在音源管理里输出调试信息（本次会话）', showScriptLog, onShowScriptLog),
+        _switch('显示脚本日志', '在音源管理里输出调试信息（本次会话）', showScriptLog, (v) => setState(() => showScriptLog = v)),
       ];
 
   List<Widget> _thirdparty() => <Widget>[
@@ -362,7 +295,7 @@ class _Detail extends StatelessWidget {
         _kv('LX Music', '事件驱动音源：只负责 musicUrl 取链'),
         const SizedBox(height: 14),
         OutlinedButton(
-          onPressed: onOpenSources,
+          onPressed: widget.onOpenSources,
           child: Text('打开音源管理', style: AppTheme.buttonLabel),
         ),
       ];
@@ -373,5 +306,70 @@ class _Detail extends StatelessWidget {
           SizedBox(width: 92, child: Text(k, style: AppTheme.text(12.5, color: AppTheme.inkFaint))),
           Expanded(child: Text(v, style: AppTheme.text(12.5, color: AppTheme.inkSub))),
         ]),
+      );
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.entries, required this.onTap});
+
+  final List<_Entry> entries;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppTheme.cardBorder, width: 0.8),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Column(
+            children: [
+              for (int i = 0; i < entries.length; i++) ...[
+                if (i > 0)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 48),
+                    child: Divider(height: 1),
+                  ),
+                _Row(entry: entries[i], onTap: () => onTap(entries[i].key)),
+              ],
+            ],
+          ),
+        ),
+      );
+}
+
+class _Row extends StatefulWidget {
+  const _Row({required this.entry, required this.onTap});
+
+  final _Entry entry;
+  final VoidCallback onTap;
+
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> {
+  bool hover = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        onEnter: (_) => setState(() => hover = true),
+        onExit: (_) => setState(() => hover = false),
+        child: InkWell(
+          onTap: widget.onTap,
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            color: hover ? AppTheme.hover : Colors.transparent,
+            child: Row(children: [
+              Icon(widget.entry.icon, size: 18, color: AppTheme.inkSub),
+              const SizedBox(width: 14),
+              Expanded(child: Text(widget.entry.label, style: AppTheme.settingsRow)),
+              const Icon(Icons.chevron_right, size: 16, color: AppTheme.inkFaint),
+            ]),
+          ),
+        ),
       );
 }

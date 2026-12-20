@@ -36,12 +36,21 @@
   系统级亚克力能力保留为可选增强，但默认不再参与画面。
 - **设置界面**：侧边栏「设置」进入分组卡片页，分组为
   `SaltPlayerNext` / `外观 · 歌词 · 音频引擎 · 标签 · 键盘快捷键` / `语言 · 无障碍 · 实验室 · 第三方 App`；
-  **不含创意工坊**，音源导入统一走「音源管理」。点击任一分类展开详情卡：
-  音质选择、HQ 标记开关是全局生效的，语言/主题色/快捷键等按 `native/PLATFORMS.md` 契约标注为需原生侧实现，不假装已接通。
+  **不含创意工坊**，音源导入统一走「音源管理」。点击任一分类**整页切换到子界面**
+  （返回箭头 + 分类标题 + 内容卡），不在列表下方展开详情。音质选择、HQ 标记开关全局生效；
+  语言/主题色/快捷键等按 `native/PLATFORMS.md` 契约标注为需原生侧实现，不假装已接通。
 - **自定义标题栏**：`lib/titlebar.dart` 自绘 40 px 纯白标题栏（应用图标、状态胶囊、工具按钮、
-  最小化/最大化/关闭），风格对齐 Salt Player for Windows；系统标题栏由原生 `initWindow()` 去掉。
-  窗口动作走 `halite/native` 新增的 `minimize` / `maximizeOrRestore` / `close` / `startDrag`，
-  原生未实现时静默降级不崩溃，具体平台调用见 `native/PLATFORMS.md`。
+  最小化/最大化/关闭），风格对齐 Salt Player for Windows。
+  Windows 侧由 `tools/patch_windows_runner.py` 在 CI 里改掉 `WS_OVERLAPPEDWINDOW`、
+  处理 `WM_NCCALCSIZE` 并注册 `halite/native` 窗口动作处理器，**系统标题栏不再叠一层**；
+  详见 `native/PLATFORMS.md`。macOS / Linux 未接时按钮静默降级，不崩溃。
+- **本地音乐**：侧栏只保留 `歌曲 · 专辑 · 艺术家 · 文件夹 · 音乐库 · 设置`，删掉「曲风」
+  和 Bilibili / 网易云 / QQ 音乐 / Apple Music / 酷狗音乐这些在线音乐入口。
+  五个本地视图在 `lib/library_views.dart`：分组曲目列表、专辑封面网格、艺术家头像网格、
+  文件夹卡片行、音乐库统计页（含「刷新音乐库」）。**在线音乐能力没有删**——在线搜索、
+  音源管理、取链仍走标题栏搜索 / 主区搜索 / 侧栏「音源管理」，只是不再占导航项。
+- **拒绝示例数据**：五个视图只消费 `scanLibrary()` 返回的真实曲目，专辑/艺术家/文件夹分组与
+  统计全部在 Dart 侧现算；库为 `null` 显示载入态，空库显示空态，不塞任何内置曲目。
 
 ## GitHub Actions
 
@@ -296,6 +305,7 @@ lib/                        Dart UI 与状态层
   titlebar.dart             自定义标题栏与窗口三按钮
   theme.dart                设计令牌：统一字重 / 纯白配色
   acrylic.dart              窗口策略与实底容器
+  library_views.dart        本地音乐五视图（全部由媒体库派生）
   bridge.dart / models.dart / player.dart / sources.dart
 native/
   halite_script.h/c         统一音源适配层 + 协议自检 CLI
@@ -309,6 +319,7 @@ tools/
   verify_sources.sh         8 项协议自检（CI 与本地共用）
   link_native.py            把静态库链入生成的桌面 runner
   collect_libs.py           归位多配置 generator 产出的静态库
+  patch_windows_runner.py   去掉系统标题栏 + 接通自绘标题栏窗口动作
 ```
 
 ## 已经跑通的验证（Linux x86_64，gcc 11 + quickjs-ng）

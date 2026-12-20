@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'acrylic.dart';
+import 'library_views.dart';
 import 'models.dart';
 import 'player.dart';
 import 'settings.dart';
@@ -19,6 +20,7 @@ class _PlayerShellState extends State<PlayerShell> {
   final player = PlayerController();
   final sources = SourceController();
   int navIndex = 0;
+  bool sidebarCollapsed = false;
   bool showSources = false;
   bool showSearch = false;
   bool showHqBadge = true;
@@ -27,7 +29,18 @@ class _PlayerShellState extends State<PlayerShell> {
   final sourceText = TextEditingController();
   SourceKind newKind = SourceKind.musicFree;
 
-  static const int settingsIndex = 11;
+  /// 侧栏只保留本地音乐与设置；在线音乐能力（搜索 / 音源 / 取链）保留在
+  /// 标题栏搜索、主区搜索与「音源管理」里，不再单独占一排导航项。
+  static const _nav = <(IconData, String, String)>[
+    (Icons.piano_outlined, '歌曲', 'songs'),
+    (Icons.album_outlined, '专辑', 'albums'),
+    (Icons.mic_none_outlined, '艺术家', 'artists'),
+    (Icons.folder_outlined, '文件夹', 'folders'),
+    (Icons.library_music_outlined, '音乐库', 'library'),
+    (Icons.settings_outlined, '设置', 'settings'),
+  ];
+
+  String get _pageKey => _nav[navIndex.clamp(0, _nav.length - 1)].$3;
 
   @override
   void initState() {
@@ -77,20 +90,12 @@ class _PlayerShellState extends State<PlayerShell> {
           Column(children: [
             AppTitleBar(
               onSearch: () => setState(() => showSearch = !showSearch),
+              onToggleSidebar: () => setState(() => sidebarCollapsed = !sidebarCollapsed),
             ),
             Expanded(
               child: Row(children: [
-                if (desktop) _sidebar(),
-                Expanded(
-                  child: navIndex == settingsIndex
-                      ? SettingsPage(
-                          sources: sources,
-                          showHqBadge: showHqBadge,
-                          onHqBadgeChanged: (v) => setState(() => showHqBadge = v),
-                          onOpenSources: () => setState(() => showSources = true),
-                        )
-                      : _mainArea(),
-                ),
+                if (desktop && !sidebarCollapsed) _sidebar(),
+                Expanded(child: _contentArea()),
               ]),
             ),
             _playerBar(),
@@ -103,21 +108,6 @@ class _PlayerShellState extends State<PlayerShell> {
   }
 
   // ---------------- 侧边栏 ----------------
-
-  static const _nav = <(IconData, String)>[
-    (Icons.piano_outlined, '歌曲'),
-    (Icons.local_fire_department_outlined, '曲风'),
-    (Icons.album_outlined, '专辑'),
-    (Icons.mic_none_outlined, '艺术家'),
-    (Icons.folder_outlined, '文件夹'),
-    (Icons.library_music_outlined, '音乐库'),
-    (Icons.smart_display_outlined, 'Bilibili'),
-    (Icons.radio_outlined, '网易云'),
-    (Icons.music_note_outlined, 'QQ 音乐'),
-    (Icons.apple_outlined, 'Apple Music'),
-    (Icons.audiotrack_outlined, '酷狗音乐'),
-    (Icons.settings_outlined, '设置'),
-  ];
 
   Widget _sidebar() => Container(
         width: AppTheme.sidebarWidth,
@@ -206,181 +196,37 @@ class _PlayerShellState extends State<PlayerShell> {
     );
   }
 
-  // ---------------- 主区域 ----------------
+  // ---------------- 内容区：本地音乐五视图 + 设置 ----------------
 
-  Widget _mainArea() => AnimatedBuilder(
+  Widget _contentArea() => AnimatedBuilder(
         animation: player,
-        builder: (context, _) => Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 20, 24, 8),
-            child: Row(children: [
-              Text(_nav[navIndex.clamp(0, _nav.length - 1)].$2, style: AppTheme.pageTitle),
-              const SizedBox(width: 10),
-              Text('${player.library?.total ?? 0}', style: AppTheme.meta.copyWith(fontSize: 14)),
-              const Spacer(),
-              _toolButton(Icons.check_circle_outline, '多选', () {}),
-              _toolButton(Icons.swap_vert, '排序', () {}),
-              _toolButton(Icons.search, '搜索', () => setState(() => showSearch = !showSearch)),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 6),
-            child: Row(children: [
-              _chip(Icons.repeat, player.loop.label, () => player.setLoopMode(
-                  LoopMode.values[(player.loop.index + 1) % LoopMode.values.length])),
-              const SizedBox(width: 8),
-              _chip(Icons.compare_arrows, '列表', () {}),
-              const SizedBox(width: 8),
-              _chip(Icons.shuffle, '随机', () => player.setLoopMode(LoopMode.shuffle)),
-            ]),
-          ),
-          Expanded(child: _trackList()),
-        ]),
-      );
-
-  Widget _toolButton(IconData icon, String tip, VoidCallback onTap) => Tooltip(
-        message: tip,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Icon(icon, size: 18, color: AppTheme.inkSub),
-          ),
-        ),
-      );
-
-  Widget _chip(IconData icon, String label, VoidCallback onTap) => InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: AppTheme.hover,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppTheme.cardBorder),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 15, color: AppTheme.inkSub),
-            if (label.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Text(label, style: AppTheme.navItem.copyWith(fontSize: 12)),
-            ],
-          ]),
-        ),
-      );
-
-  Widget _trackList() {
-    final lib = player.library;
-    if (lib == null) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-    if (lib.total == 0) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.library_music_outlined, size: 42, color: AppTheme.inkFaint),
-        const SizedBox(height: 12),
-        Text('还没有歌曲', style: AppTheme.subtitle),
-        const SizedBox(height: 6),
-        Text('原生侧扫描媒体库后会出现在这里', style: AppTheme.meta),
-      ]));
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-      itemCount: lib.keys.length + lib.total,
-      itemBuilder: (c, i) {
-        int rest = i;
-        for (final k in lib.keys) {
-          if (rest == 0) return _sectionLetter(k);
-          rest--;
-          final list = lib.sections[k]!;
-          if (rest < list.length) return _trackRow(list[rest]);
-          rest -= list.length;
-        }
-        return const SizedBox.shrink();
-      },
-    );
-  }
-
-  Widget _sectionLetter(String k) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
-        child: Text(k, style: AppTheme.groupLetter),
-      );
-
-  Widget _trackRow(Track t) {
-    final active = player.current?.id == t.id;
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppTheme.radius),
-      onTap: () => _play(t),
-      child: Container(
-        height: AppTheme.rowHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: active ? AppTheme.accentSoft.withOpacity(0.8) : Colors.transparent,
-          borderRadius: BorderRadius.circular(AppTheme.radius),
-        ),
-        child: Row(children: [
-          _cover(t, AppTheme.coverSize),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 3,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  Flexible(
-                    child: Text(
-                      t.title,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTheme.title.copyWith(color: active ? AppTheme.accent : AppTheme.ink),
-                    ),
-                  ),
-                  if (t.hq && showHqBadge) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: AppTheme.hq.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      child: Text('HQ', style: AppTheme.text(9, color: AppTheme.hq, weight: FontWeight.w500)),
-                    ),
-                  ],
-                ]),
-                const SizedBox(height: 3),
-                Text(
-                  t.artist,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.subtitle.copyWith(color: active ? AppTheme.accent.withOpacity(0.75) : AppTheme.inkSub),
-                ),
-              ],
-            ),
-          ),
-          Expanded(flex: 3, child: Text(t.album, overflow: TextOverflow.ellipsis, style: AppTheme.meta)),
-          const SizedBox(width: 12),
-          SizedBox(
-            width: 46,
-            child: Text(
-              t.durationText,
-              textAlign: TextAlign.right,
-              style: AppTheme.meta.copyWith(color: active ? AppTheme.accent : AppTheme.inkFaint),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  Widget _cover(Track t, double size) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(9),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [AppTheme.ambientBlue.withOpacity(0.85), AppTheme.ambientOrange.withOpacity(0.8)],
-          ),
-        ),
-        child: const Icon(Icons.music_note, size: 18, color: Colors.white70),
+        builder: (context, _) {
+          final lib = player.library;
+          final play = (Track t) => _play(t);
+          return switch (_pageKey) {
+            'settings' => SettingsPage(
+                sources: sources,
+                showHqBadge: showHqBadge,
+                onHqBadgeChanged: (v) => setState(() => showHqBadge = v),
+                onOpenSources: () => setState(() => showSources = true),
+              ),
+            'albums' => AlbumsView(library: lib, onPlay: play),
+            'artists' => ArtistsView(library: lib, onPlay: play),
+            'folders' => FoldersView(library: lib, onPlay: play),
+            'library' => LibraryHomeView(library: lib, onRefresh: () => player.load()),
+            _ => SongsView(
+                library: lib,
+                current: player.current,
+                showHqBadge: showHqBadge,
+                onPlay: play,
+                loopLabel: player.loop.label,
+                onLoop: () => player.setLoopMode(
+                    LoopMode.values[(player.loop.index + 1) % LoopMode.values.length]),
+                onShuffle: () => player.setLoopMode(LoopMode.shuffle),
+                onSearch: () => setState(() => showSearch = !showSearch),
+              ),
+          };
+        },
       );
 
   // ---------------- 播放条 ----------------
@@ -400,7 +246,7 @@ class _PlayerShellState extends State<PlayerShell> {
             ),
             child: Row(children: [
               if (t != null)
-                _cover(t, 46)
+                CoverArt(t, 46)
               else
                 Container(
                   width: 46,
@@ -457,6 +303,26 @@ class _PlayerShellState extends State<PlayerShell> {
         },
       );
 
+  Widget _chip(IconData icon, String label, VoidCallback onTap) => InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: AppTheme.hover,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.cardBorder),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 15, color: AppTheme.inkSub),
+            if (label.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Text(label, style: AppTheme.navItem.copyWith(fontSize: 12)),
+            ],
+          ]),
+        ),
+      );
+
   Widget _qualityMenu() => PopupMenuButton<Quality>(
         initialValue: sources.quality,
         onSelected: sources.setQuality,
@@ -477,7 +343,7 @@ class _PlayerShellState extends State<PlayerShell> {
     return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
   }
 
-  // ---------------- 音源管理 ----------------
+  // ---------------- 音源管理（在线能力保留） ----------------
 
   Widget _sourcesSheet() => _overlay(
         title: '音源管理',
@@ -572,7 +438,7 @@ class _PlayerShellState extends State<PlayerShell> {
         ]),
       );
 
-  // ---------------- 搜索 ----------------
+  // ---------------- 在线搜索（在线能力保留） ----------------
 
   Widget _searchSheet() => _overlay(
         title: '在线搜索',
@@ -617,7 +483,7 @@ class _PlayerShellState extends State<PlayerShell> {
                     itemCount: searchResults.length,
                     itemBuilder: (c, i) => ListTile(
                       dense: true,
-                      leading: _cover(searchResults[i], 38),
+                      leading: CoverArt(searchResults[i], 38),
                       title: Text(searchResults[i].title, style: AppTheme.title),
                       subtitle: Text('${searchResults[i].artist} · ${searchResults[i].album}', style: AppTheme.subtitle),
                       trailing: Text(searchResults[i].durationText, style: AppTheme.meta),
