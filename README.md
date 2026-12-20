@@ -226,6 +226,30 @@ CMake 完整构建（两个 target 的 `flags.make` 都是 `-std=c11`、无 `_GN
 > 会顺手收紧 POSIX 可见性；写跨平台 C 时，凡是 `strdup` / `strcasecmp` /
 > `getline` 这类 POSIX-only 函数都值得换成纯 ISO C 实现，别依赖 glibc 扩展。
 
+### 排障记录：Windows runner 补丁的 cp1252 输出编码
+
+`自定义标题栏原生补丁` 步骤 1s 挂掉：
+
+```
+File "...\Lib\encodings\cp1252.py", line 19, in encode
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 33-36
+```
+
+`windows-latest` 的 Python 3.12 stdout 默认 **cp1252**（不是 UTF-8），而
+`tools/patch_windows_runner.py` 的 progress label 里有中文（`CreateWindow style -> 无标题栏`），
+`print` 在编码阶段就抛异常——补丁逻辑本身一行都没跑到。
+
+修复（两层，都不依赖 runner 的区域设置）：
+
+- 脚本所有**运行时输出**（progress / FAIL / OK）改成纯 ASCII；同时把**写进 C++ 文件的注释**
+  也改成英文，生成物全 ASCII，顺带避免 MSVC 在 cp936 环境下读 UTF-8 无 BOM 源文件报 C4819；
+- 入口加 `sys.stdout.reconfigure(errors="backslashreplace")` 兜底：即使 checkout 路径含中文，
+  `print` 也只会输出 `\uXXXX` 转义而不是崩溃。
+
+本地用 `PYTHONIOENCODING=cp1252` 完整模拟 Windows runner 跑了两遍（首次补丁 + 幂等重跑），
+再跑 `link_native.py windows`，产物 7 个文件全部 `non_ascii=0`；并核对了 Flutter engine
+`FlutterViewController::engine()` 返回 `FlutterEngine*`，与通道注册函数签名一致。
+
 ### 已知边界
 
 - iOS 只产**未签名** ipa：签名分发必须有 Apple Developer 证书与 macOS/Xcode 配置，Action 里不硬塞。

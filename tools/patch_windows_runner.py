@@ -19,6 +19,13 @@
 import pathlib
 import sys
 
+# GitHub windows-latest runs Python with cp1252 stdout. All messages below are
+# ASCII, but keep a guard so a localized checkout path cannot crash the build.
+try:
+    sys.stdout.reconfigure(errors="backslashreplace")
+except (AttributeError, OSError):
+    pass
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUNNER = ROOT / "windows" / "runner"
 MARKER = "// --- SaltPlayerNext custom title bar ---"
@@ -38,8 +45,8 @@ namespace {
 using Channel = flutter::MethodChannel<flutter::EncodableValue>;
 using Result = flutter::MethodResult<flutter::EncodableValue>;
 
-// WM_SYSCOMMAND 的 SC_MOVE | HTCAPTION 是 Win32 里启动"拖动窗口"循环的标准方式，
-// 由系统处理后续鼠标消息，比自己 PostMessage(WM_MOUSEMOVE) 稳。
+// SC_MOVE | HTCAPTION is the standard Win32 way to start a window drag loop;
+// the system handles subsequent mouse messages.
 void StartDrag(HWND hwnd) {
   ReleaseCapture();
   SendMessage(hwnd, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
@@ -53,7 +60,7 @@ void RegisterWindowChannel(Win32Window* window,
       engine->messenger(), "halite/native",
       &flutter::StandardMethodCodec::GetInstance());
   Channel* keep = channel.get();
-  // MethodChannel 需要在整个窗口生命周期存活；交给 Win32Window 持有。
+  // The channel must outlive the handler; Win32Window owns it.
   window->SetMethodChannel(std::move(channel));
 
   keep->SetMethodCallHandler(
@@ -62,9 +69,9 @@ void RegisterWindowChannel(Win32Window* window,
         HWND hwnd = window->GetHandle();
         const std::string& name = call.method_name();
         if (name == "initWindow" || name == "applyAcrylic") {
-          // 无边框与纯白帧已在 Win32Window::Create / MessageHandler 里静态完成。
-          // applyAcrylic 返回 true 表示"宿主已处理"，但不再启用半透明 backdrop，
-          // 避免纯白背景上出现灰色渐变块。
+          // Borderless frame is set up statically in Win32Window::Create.
+          // Return true for "host handled", but do NOT enable translucent backdrop:
+          // a pure white surface must not show grey gradients.
           result->Success(flutter::EncodableValue(true));
         } else if (name == "minimize") {
           ShowWindow(hwnd, SW_MINIMIZE);
@@ -79,8 +86,8 @@ void RegisterWindowChannel(Win32Window* window,
           if (hwnd) StartDrag(hwnd);
           result->Success();
         } else {
-          // scanLibrary / setQueue / play / ... 由各平台原生插件另行实现；
-          // 返回 NotImplemented 会被 Dart 侧当作 PlatformException 降级，不崩溃。
+          // scanLibrary / setQueue / play / ... belong to other native plugins.
+          // NotImplemented degrades gracefully on the Dart side.
           result->NotImplemented();
         }
       });
@@ -98,18 +105,18 @@ CHANNEL_H = r'''#ifndef RUNNER_SALT_WINDOW_CHANNEL_H_
 
 class Win32Window;
 
-// 注册 halite/native 的窗口动作处理器；channel 由 Win32Window 持有。
+// Registers the halite/native window-action handler; Win32Window owns the channel.
 void RegisterWindowChannel(Win32Window* window, flutter::FlutterEngine* engine);
 
 #endif  // RUNNER_SALT_WINDOW_CHANNEL_H_
 '''
 
-# Win32Window 需要多持有一个 MethodChannel；GetHandle() 已是 public。
+# Win32Window needs to own a MethodChannel; GetHandle() is already public.
 WIN32_H_INCLUDES = r'''#include <flutter/method_channel.h>
 #include <flutter/encodable_value.h>'''
 
 WIN32_H_SETTER = r'''
-  // 由 salt_window_channel.cpp 注册，生命周期跟随窗口。
+  // Registered by salt_window_channel.cpp; lifetime follows the window.
   void SetMethodChannel(
       std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel) {
     method_channel_ = std::move(channel);
@@ -126,18 +133,18 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
         print(f"  already: {label}")
         return text
     if old not in text:
-        raise SystemExit(f"FAIL: 找不到锚点 [{label}]，Flutter runner 模板可能已变：\n{old[:160]}")
+        raise SystemExit(f"FAIL: anchor not found [{label}]; runner template may have changed:\n{old[:160]}")
     print(f"  patched: {label}")
     return text.replace(old, new, 1)
 
 
 def main() -> int:
     if not (RUNNER / "win32_window.cpp").is_file():
-        print(f"FAIL: 未找到 {RUNNER}，请先运行 flutter create . --platforms=windows")
+        print(f"FAIL: {RUNNER} not found; run flutter create . --platforms=windows first")
         return 1
     print(f"patching {RUNNER}")
 
-    # ---- 1) win32_window.cpp：窗口样式 / DWM 帧 / WM_NCCALCSIZE ----
+    # ---- 1) win32_window.cpp: style / DWM frame / WM_NCCALCSIZE ----
     p = RUNNER / "win32_window.cpp"
     s = p.read_text(encoding="utf-8")
     if MARKER not in s:
@@ -147,13 +154,13 @@ def main() -> int:
             "      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,",
             "      window_class, title.c_str(),\n"
             "      WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,",
-            "CreateWindow style -> 无标题栏",
+            "CreateWindow style -> borderless",
         )
         s = replace_once(
             s,
             "  UpdateTheme(window);",
-            "  // 把 DWM 帧扩展到整个客户区：保住系统阴影、圆角与贴边吸附，\n"
-            "  // 同时让 WM_NCCALCSIZE 返回的客户区能铺满窗口。\n"
+            "  // Extend the DWM frame into the client area to keep system shadow,\n"
+            "  // rounded corners and snap; WM_NCCALCSIZE then fills the window.\n"
             "  MARGINS margins = {-1, -1, -1, -1};\n"
             "  DwmExtendFrameIntoClientArea(window, &margins);\n\n"
             "  UpdateTheme(window);",
@@ -164,7 +171,7 @@ def main() -> int:
             "  switch (message) {\n    case WM_DESTROY:",
             "  switch (message) {\n"
             "    case WM_NCCALCSIZE:\n"
-            "      // 客户区铺满整个窗口，系统标题栏不再占用空间。\n"
+            "      // Let the client area fill the whole window; no system caption.\n"
             "      if (wparam == TRUE) return 0;\n"
             "      break;\n\n"
             "    case WM_DESTROY:",
@@ -174,7 +181,7 @@ def main() -> int:
     else:
         print("  already: win32_window.cpp")
 
-    # ---- 2) win32_window.h：持有 MethodChannel ----
+    # ---- 2) win32_window.h: own the MethodChannel ----
     p = RUNNER / "win32_window.h"
     s = p.read_text(encoding="utf-8")
     if MARKER not in s:
@@ -190,7 +197,7 @@ def main() -> int:
     else:
         print("  already: win32_window.h")
 
-    # ---- 3) 新增 channel 实现 ----
+    # ---- 3) new channel implementation ----
     for name, content in [("salt_window_channel.h", CHANNEL_H), ("salt_window_channel.cpp", CHANNEL_CPP)]:
         f = RUNNER / name
         if not f.exists():
@@ -199,7 +206,7 @@ def main() -> int:
         else:
             print(f"  already: {name}")
 
-    # ---- 4) flutter_window.cpp：注册 handler ----
+    # ---- 4) flutter_window.cpp: register handler ----
     p = RUNNER / "flutter_window.cpp"
     s = p.read_text(encoding="utf-8")
     if "RegisterWindowChannel" not in s:
@@ -214,7 +221,7 @@ def main() -> int:
     else:
         print("  already: flutter_window.cpp")
 
-    # ---- 5) runner/CMakeLists.txt：加入新源文件 ----
+    # ---- 5) runner/CMakeLists.txt: add new source ----
     p = RUNNER / "CMakeLists.txt"
     s = p.read_text(encoding="utf-8")
     if "salt_window_channel.cpp" not in s:
@@ -223,7 +230,7 @@ def main() -> int:
     else:
         print("  already: runner/CMakeLists.txt")
 
-    print("OK: 系统标题栏已移除，自定义标题栏窗口动作已接通")
+    print("OK: system title bar removed; custom title bar window actions wired")
     return 0
 
 
