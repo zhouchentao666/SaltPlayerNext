@@ -58,8 +58,12 @@ jobs:
         shell: bash
         run: |
           set -eo pipefail
-          cmake -S native -B native/build -G "Visual Studio 17 2022" -A x64 2>&1 | tee cmake-windows.log
+          cmake --version 2>&1 | tee cmake-windows.log
+          # 不写死 -G：让 windows-latest 的默认 generator 生效；#1 已验证 -A x64 可过 configure。
+          cmake -S native -B native/build -A x64 -DCMAKE_BUILD_TYPE=Release 2>&1 | tee -a cmake-windows.log
           cmake --build native/build --config Release --parallel 2 2>&1 | tee -a cmake-windows.log
+          # 多配置 generator 可能把 .lib 放进 Release/，统一归位并打印实际路径。
+          python tools/collect_libs.py native/build 2>&1 | tee -a cmake-windows.log
           test -f native/build/lib/halite_script.lib
           test -f native/build/lib/quickjs.lib
 
@@ -78,12 +82,16 @@ jobs:
           path: Halite-Windows-x64.zip
           if-no-files-found: error
 
-      - name: 上传 CMake 日志（失败时）
-        if: failure()
+      - name: 上传 CMake 日志
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: cmake-log-windows
-          path: cmake-windows.log
+          path: |
+            cmake-windows.log
+            native/build/CMakeFiles/CMakeConfigureLog.yaml
+            native/build/CMakeFiles/CMakeOutput.log
+            native/build/CMakeFiles/CMakeError.log
           if-no-files-found: ignore
 
   build-android:

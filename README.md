@@ -70,6 +70,30 @@ Release 需要根级 `permissions: contents: write`（已配置），**不需要
 本地复现验证：`cmake -S native -B ... -DHALITE_BUILD_CLI=ON` 产出 `lib/libquickjs.a` + `lib/libhalite_script.a`，
 `tools/verify_sources.sh` 8 项全过，`link_native.py` 对真实 Flutter 模板幂等追加成功。
 
+### 排障记录：build #2
+
+手动重跑后 **4/5 平台已成功出包**：
+
+| Artifact | 大小 |
+| --- | --- |
+| `Halite-macOS` | 16.5 MB |
+| `Halite-Linux-x64` | 9.17 MB |
+| `Halite-android-arm64` | 8.19 MB |
+| `Halite-iOS-unsigned` | 6.55 MB |
+
+只有 `Windows x64 exe` 仍红（1 error: `Process completed with exit code 1.`），`发布 Release` 因 `needs` 含失败 job 被跳过（0s）。
+`cmake-log-windows` 只有 **285 Bytes**，说明日志停在 CMake configure 附近、编译输出几乎没有——
+可能是 generator/探测阶段报错，也可能是多配置 generator 把 `.lib` 落在 `build/Release/` 导致 `test -f build/lib/*.lib` 落空。
+两种可能都不需要再猜，本轮做了覆盖式加固：
+
+- 去掉写死的 `-G "Visual Studio 17 2022"`，回到 #1 已验证能过 configure 的 `-A x64`；
+- 新增 `tools/collect_libs.py`：递归找 `.lib`/`.a` 并统一归位到 `native/build/lib`，同时把实际路径打进日志；
+- `cmake-log-windows` 改为 **`if: always()`** 上传，并附带 `CMakeConfigureLog.yaml` / `CMakeOutput.log` / `CMakeError.log`，
+  无论哪一步挂都能一次拿到完整上下文。
+
+> 手动触发的 run 在 `main` 分支上，`release` job 的 `startsWith(github.ref, 'refs/tags/v')` 不成立，所以**手动跑永远不会发 Release**；
+> 想要 Release 页面带全部产物，需要在 Windows 全绿后 push 一个 `v*` tag。
+
 ### 已知边界
 
 - iOS 只产**未签名** ipa：签名分发必须有 Apple Developer 证书与 macOS/Xcode 配置，Action 里不硬塞。
