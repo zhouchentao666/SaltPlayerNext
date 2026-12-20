@@ -15,8 +15,8 @@ import 'models.dart';
 ///     seek(int ms) / setVolume(double) / setLoop(String)
 ///     cover(String coverKey)           -> Uint8List? 按需取封面，不常驻缓存
 ///   halite/events   EventChannel，推 {type: position|state|track, ...}
-class HaliteBridge {
-  HaliteBridge._();
+class SaltPlayerNextBridge {
+  SaltPlayerNextBridge._();
 
   static const _method = MethodChannel('halite/native');
   static const _events = EventChannel('halite/events');
@@ -37,6 +37,12 @@ class HaliteBridge {
   }
 
   static Future<void> initWindow() => _call('initWindow');
+
+  /// 自定义标题栏的窗口动作。原生侧未实现时走 MissingPluginException 降级，不崩溃。
+  static Future<void> minimize() => _call('minimize');
+  static Future<void> maximizeOrRestore() => _call('maximizeOrRestore');
+  static Future<void> close() => _call('close');
+  static Future<void> startDrag() => _call('startDrag');
 
   /// [tint] 为环境光色（ARGB），[opacity] 为玻璃层不透明度。
   static Future<bool> applyAcrylic({int tint = 0xFFFFFFFF, double opacity = 0.62}) =>

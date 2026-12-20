@@ -52,7 +52,7 @@ jobs:
 
       # 仓库只维护 lib/ 与 native/，平台 runner 由 CI 现场生成，避免提交大段模板代码。
       - name: 生成 Windows runner
-        run: flutter create . --platforms=windows --project-name halite --org dev.halite
+        run: flutter create . --platforms=windows --project-name saltplayernext --org dev.saltplayernext
 
       # 诊断性步骤：C 层编译失败不阻塞 exe 出包（原生 MethodChannel 尚未实现，
       # 静态库当前也没有调用方，链不进去不影响 app 功能；日志始终上传供排障）。
@@ -84,12 +84,12 @@ jobs:
         run: flutter build windows --release
 
       - name: 打包
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Halite-Windows-x64.zip
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SaltPlayerNext-Windows-x64.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Halite-Windows-x64
-          path: Halite-Windows-x64.zip
+          name: SaltPlayerNext-Windows-x64
+          path: SaltPlayerNext-Windows-x64.zip
           if-no-files-found: error
 
       - name: 上传 CMake 日志
@@ -129,7 +129,7 @@ jobs:
           cache: true
 
       - name: 生成 Android runner
-        run: flutter create . --platforms=android --project-name halite --org dev.halite
+        run: flutter create . --platforms=android --project-name saltplayernext --org dev.saltplayernext
 
       - name: 定位 Android NDK
         run: |
@@ -165,12 +165,12 @@ jobs:
         run: flutter build apk --release --target-platform android-arm64
 
       - name: 重命名产物
-        run: cp build/app/outputs/flutter-apk/app-release.apk Halite-android-arm64.apk
+        run: cp build/app/outputs/flutter-apk/app-release.apk SaltPlayerNext-android-arm64.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Halite-android-arm64
-          path: Halite-android-arm64.apk
+          name: SaltPlayerNext-android-arm64
+          path: SaltPlayerNext-android-arm64.apk
           if-no-files-found: error
 
       - name: 上传 CMake 日志（失败时）
@@ -206,7 +206,7 @@ jobs:
           cache: true
 
       - name: 生成 Linux runner
-        run: flutter create . --platforms=linux --project-name halite --org dev.halite
+        run: flutter create . --platforms=linux --project-name saltplayernext --org dev.saltplayernext
 
       - name: 编译 QuickJS 音源宿主静态库
         run: |
@@ -223,12 +223,12 @@ jobs:
         run: flutter build linux --release
 
       - name: 打包
-        run: tar czf Halite-Linux-x64.tar.gz -C build/linux/x64/release/bundle .
+        run: tar czf SaltPlayerNext-Linux-x64.tar.gz -C build/linux/x64/release/bundle .
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Halite-Linux-x64
-          path: Halite-Linux-x64.tar.gz
+          name: SaltPlayerNext-Linux-x64
+          path: SaltPlayerNext-Linux-x64.tar.gz
           if-no-files-found: error
 
       - name: 上传 CMake 日志（失败时）
@@ -262,7 +262,7 @@ jobs:
           cache: true
 
       - name: 生成 macOS runner
-        run: flutter create . --platforms=macos --project-name halite --org dev.halite
+        run: flutter create . --platforms=macos --project-name saltplayernext --org dev.saltplayernext
 
       # 验证 C 适配层能在 Apple 工具链下编译；链入 Xcode 工程按 native/PLATFORMS.md 契约。
       - name: 编译 QuickJS 音源宿主静态库
@@ -274,12 +274,17 @@ jobs:
         run: flutter build macos --release
 
       - name: 打包
-        run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Halite.app Halite-macOS.zip
+        run: |
+          # Flutter macOS 模板 PRODUCT_NAME={{projectName}}，产物为 saltplayernext.app；
+          # 用 glob 取，不依赖 macOS 大小写不敏感，也不写死 app 名。
+          APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
+          test -n "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" SaltPlayerNext-macOS.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Halite-macOS
-          path: Halite-macOS.zip
+          name: SaltPlayerNext-macOS
+          path: SaltPlayerNext-macOS.zip
           if-no-files-found: error
 
   build-ios:
@@ -297,7 +302,7 @@ jobs:
           cache: true
 
       - name: 生成 iOS runner
-        run: flutter create . --platforms=ios --project-name halite --org dev.halite
+        run: flutter create . --platforms=ios --project-name saltplayernext --org dev.saltplayernext
 
       - name: 构建（跳过签名）
         run: flutter build ios --release --no-codesign
@@ -307,12 +312,12 @@ jobs:
           rm -rf Payload
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qr Halite-iOS-unsigned.ipa Payload
+          zip -qr SaltPlayerNext-iOS-unsigned.ipa Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Halite-iOS-unsigned
-          path: Halite-iOS-unsigned.ipa
+          name: SaltPlayerNext-iOS-unsigned
+          path: SaltPlayerNext-iOS-unsigned.ipa
           if-no-files-found: error
 
   release:

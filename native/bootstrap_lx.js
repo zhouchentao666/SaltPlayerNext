@@ -64,7 +64,7 @@
       crypto: crypto,
       buffer: { from: (s) => s, bufToString: (b) => String(b) },
     },
-    env: 'halite',
+    env: 'saltplayernext',
     version: '0.1.0',
     currentScriptInfo: {},
   };

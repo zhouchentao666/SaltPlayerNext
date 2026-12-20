@@ -1,12 +1,47 @@
-# Halite Player
+# SaltPlayerNext
 
-[![ci](https://github.com/<OWNER>/halite/actions/workflows/ci.yml/badge.svg)](https://github.com/<OWNER>/halite/actions/workflows/ci.yml)
-[![build](https://github.com/<OWNER>/halite/actions/workflows/build.yml/badge.svg)](https://github.com/<OWNER>/halite/actions/workflows/build.yml)
+[![ci](https://github.com/zhouchentao666/SaltPlayerNext/actions/workflows/ci.yml/badge.svg)](https://github.com/zhouchentao666/SaltPlayerNext/actions/workflows/ci.yml)
+[![build](https://github.com/zhouchentao666/SaltPlayerNext/actions/workflows/build.yml/badge.svg)](https://github.com/zhouchentao666/SaltPlayerNext/actions/workflows/build.yml)
 
-轻量、原生渲染的跨平台音乐播放器。界面参考 Salt Player 的分组曲目列表、侧边导航、底部播放条与环境光玻璃质感。
+轻量、原生渲染的跨平台音乐播放器。界面参考 Salt Player for Windows：纯白内容区、分组曲目列表、侧边导航、底部播放条与自绘标题栏。
 
 **技术底线**：不使用 WebView / Electron / Web 引擎；不引入第三方 Dart package；五个平台共用一套 Dart UI，
 平台能力全部走 MethodChannel 由原生侧实现。
+
+### 名称口径
+
+| 位置 | 值 |
+| --- | --- |
+| 显示名 / 窗口标题 / MaterialApp title | `SaltPlayerNext` |
+| Dart 包名（`pubspec.yaml`） | `saltplayernext` |
+| Flutter project / org（`flutter create`） | `saltplayernext` / `dev.saltplayernext` |
+| Windows / macOS 原生可执行名 | `saltplayernext.exe` / `saltplayernext.app` |
+| 产物与 artifact 名 | `SaltPlayerNext-Windows-x64.zip`、`SaltPlayerNext-android-arm64.apk`、`SaltPlayerNext-Linux-x64.tar.gz`、`SaltPlayerNext-macOS.zip`、`SaltPlayerNext-iOS-unsigned.ipa` |
+
+**保留为实现契约、未随软件名更改**：`halite_script.*` 文件名与 CMake target、`HALITE_*` CMake 选项、
+`__halite*` JS 注入全局名、`hs_*` C API、`halite/native` / `halite/events` / `halite/sources` 三个通道名。
+它们是内部约定（见 `native/PLATFORMS.md`），改动会牵动 C 适配层、bootstrap、CI 与自检脚本，且不影响用户所见。
+
+> 注意：`--org dev.saltplayernext` 决定了 Android `applicationId` 与 macOS `PRODUCT_BUNDLE_IDENTIFIER`。
+> 如果之前装过旧标识的 apk，新包会被系统视作**另一个应用**，无法覆盖安装，需先卸载旧版。
+
+## 界面
+
+- **字重统一**：全局只用 `w400` 常规与 `w500` 中等两档，不再混用 `w600` / `w700`。
+  中文字体普遍没有 600/700 字面，Flutter 会做"合成加粗"，与真实字重并排就出现粗细参差不齐；
+  `AppTheme.text()` 是唯一的文字样式入口，所有 `TextStyle` 都带同一条中文 `fontFamilyFallback` 链，
+  保证中英文不落到不同字体。
+- **纯白背景**：内容区、卡片、播放条 `#FFFFFF`，侧边栏 `#F7F8FA`，描边 `#E6E8EC`；
+  移除环境光渐变与 `BackdropFilter` 玻璃层，`applyAcrylic` 默认收 `tint=0xFFFFFFFF, opacity=1.0`。
+  系统级亚克力能力保留为可选增强，但默认不再参与画面。
+- **设置界面**：侧边栏「设置」进入分组卡片页，分组为
+  `SaltPlayerNext` / `外观 · 歌词 · 音频引擎 · 标签 · 键盘快捷键` / `语言 · 无障碍 · 实验室 · 第三方 App`；
+  **不含创意工坊**，音源导入统一走「音源管理」。点击任一分类展开详情卡：
+  音质选择、HQ 标记开关是全局生效的，语言/主题色/快捷键等按 `native/PLATFORMS.md` 契约标注为需原生侧实现，不假装已接通。
+- **自定义标题栏**：`lib/titlebar.dart` 自绘 40 px 纯白标题栏（应用图标、状态胶囊、工具按钮、
+  最小化/最大化/关闭），风格对齐 Salt Player for Windows；系统标题栏由原生 `initWindow()` 去掉。
+  窗口动作走 `halite/native` 新增的 `minimize` / `maximizeOrRestore` / `close` / `startDrag`，
+  原生未实现时静默降级不崩溃，具体平台调用见 `native/PLATFORMS.md`。
 
 ## GitHub Actions
 
@@ -24,15 +59,15 @@ PR 只跑 `ci.yml`，不启动五台构建机；`build.yml` 里各平台 job 都
 
 | Job | Runner | 关键步骤 | 产物 |
 | --- | --- | --- | --- |
-| `build-windows` | `windows-latest` | CMake 出 `halite_script.lib` + `quickjs.lib` → `link_native.py` 链进 runner → `flutter build windows --release` | `Halite-Windows-x64.zip`（含 exe） |
-| `build-android` | `ubuntu-latest` | JDK 17 + NDK 26 → `libhalite_script.so` 放进 `jniLibs/arm64-v8a` → `flutter build apk --release --target-platform android-arm64` | `Halite-android-arm64.apk` |
-| `build-linux` | `ubuntu-latest` | GTK3 依赖 → 静态库链进 runner → `flutter build linux --release` | `Halite-Linux-x64.tar.gz` |
-| `build-macos` | `macos-latest` | Apple 工具链编译静态库 → `flutter build macos --release` | `Halite-macOS.zip` |
-| `build-ios` | `macos-latest` | `flutter build ios --release --no-codesign` → 手工打成 Payload ipa | `Halite-iOS-unsigned.ipa`（未签名） |
+| `build-windows` | `windows-latest` | CMake 出 `halite_script.lib` + `quickjs.lib` → `link_native.py` 链进 runner → `flutter build windows --release` | `SaltPlayerNext-Windows-x64.zip`（含 exe） |
+| `build-android` | `ubuntu-latest` | JDK 17 + NDK 26 → `libhalite_script.so` 放进 `jniLibs/arm64-v8a` → `flutter build apk --release --target-platform android-arm64` | `SaltPlayerNext-android-arm64.apk` |
+| `build-linux` | `ubuntu-latest` | GTK3 依赖 → 静态库链进 runner → `flutter build linux --release` | `SaltPlayerNext-Linux-x64.tar.gz` |
+| `build-macos` | `macos-latest` | Apple 工具链编译静态库 → `flutter build macos --release` | `SaltPlayerNext-macOS.zip` |
+| `build-ios` | `macos-latest` | `flutter build ios --release --no-codesign` → 手工打成 Payload ipa | `SaltPlayerNext-iOS-unsigned.ipa`（未签名） |
 | `release` | `ubuntu-latest` | `download-artifact` 合并 → `softprops/action-gh-release` | 全部产物挂到 tag Release 上 |
 
 仓库只维护 `lib/` 与 `native/`，平台 runner 目录不入库（见 `.gitignore`），由 CI 用
-`flutter create . --platforms=<...> --project-name halite --org dev.halite` 现场生成，
+`flutter create . --platforms=<...> --project-name saltplayernext --org dev.saltplayernext` 现场生成，
 避免提交大段模板代码。`tools/link_native.py` 是幂等的，负责把 C 适配层追加链接到生成的 Windows / Linux runner。
 
 **出包方式**：
@@ -47,6 +82,9 @@ Release 需要根级 `permissions: contents: write`（已配置），**不需要
 
 缓存：QuickJS 源码（`native/third_party/quickjs`，key `quickjs-src-<OS>-v1`）、Flutter SDK（`flutter-action` 自带 cache）。
 想强制刷新 QuickJS，把 `build.yml` 里的 `QUICKJS_CACHE_VERSION` 与 `ci.yml` 里的 key 后缀一起 bump。
+
+> 以下排障记录按当时真实情况保留旧产物名 `Halite-*` 与旧项目标识；改名后对应 `SaltPlayerNext-*` 与 `saltplayernext`。
+> 内部库文件名、CMake 选项与通道名属于实现契约，未随软件名更改。
 
 ### 排障记录：首个 `workflow_dispatch` build #1
 
@@ -223,7 +261,7 @@ LX 脚本需要这些平台专属 id 时不会被裁掉。
 
 ### 音质映射（宿主统一值 → 协议值）
 
-| Halite | 展示 | LX `info.type` | MusicFree key |
+| SaltPlayerNext | 展示 | LX `info.type` | MusicFree key |
 | --- | --- | --- | --- |
 | lq | 流畅 | `128k` | low |
 | sq | 标准 | `192k` | standard |
@@ -243,7 +281,7 @@ LX 脚本 `qualitys` 声明的合法值为 `128k` / `320k` / `flac` / `flac24bit
 | 宿主 HTTP 代理 | 复用系统网络栈（WinHTTP / NSURLSession / OkHttp），不打包 curl/openssl 发行文件 |
 | 图片缓存 | 上限 12 张 / 24 MB（`main.dart` 里设定），封面按需取不常驻 |
 | 解码缓冲 | 原生侧环形缓冲 < 4 MB，Dart 侧不持有 PCM |
-| 窗口亚克力 | 系统合成器 / GPU 完成，Dart 侧不生成大位图 |
+| 窗口背景 | 纯白实底，Dart 侧不生成位图、不做 `BackdropFilter` 模糊 |
 | 典型常驻内存 | 桌面约 45–70 MB，移动端约 35–60 MB（取决于解码器与系统 Flutter 引擎） |
 
 ## 目录
@@ -252,7 +290,13 @@ LX 脚本 `qualitys` 声明的合法值为 `128k` / `320k` / `flac` / `flac24bit
 .github/workflows/
   ci.yml                    PR 门禁 + 可复用验证作业
   build.yml                 五平台构建 + 自动发 Release
-lib/                        Dart UI 与状态层（models / bridge / player / sources / acrylic / theme / app）
+lib/                        Dart UI 与状态层
+  app.dart                  主框架、侧边栏、曲目列表、播放条、音源/搜索浮层
+  settings.dart             设置页（分组卡片 + 详情展开）
+  titlebar.dart             自定义标题栏与窗口三按钮
+  theme.dart                设计令牌：统一字重 / 纯白配色
+  acrylic.dart              窗口策略与实底容器
+  bridge.dart / models.dart / player.dart / sources.dart
 native/
   halite_script.h/c         统一音源适配层 + 协议自检 CLI
   bootstrap_*.js            两套协议的宿主环境注入
@@ -264,6 +308,7 @@ tools/
   fetch_quickjs.sh          拉取 quickjs-ng（CI 缓存配合）
   verify_sources.sh         8 项协议自检（CI 与本地共用）
   link_native.py            把静态库链入生成的桌面 runner
+  collect_libs.py           归位多配置 generator 产出的静态库
 ```
 
 ## 已经跑通的验证（Linux x86_64，gcc 11 + quickjs-ng）
@@ -284,7 +329,7 @@ bash tools/verify_sources.sh build/native/halite_script_cli
 mf descriptor → {"kind":"musicfree","capabilities":["search","getMediaSource","getLyric"],...}
 mf search    → {"data":[{"title":"曹操 (示例结果)","id":"mf-001",...}]}
 mf resolve   → {"url":"https://example.invalid/audio/mf-001.mp3","headers":{...}}
-mf lyric     → {"rawLrc":"[00:00.00] Halite 音源适配层已就绪"}
+mf lyric     → {"rawLrc":"[00:00.00] SaltPlayerNext 音源适配层已就绪"}
 lx descriptor→ {"kind":"lxmusic","platforms":["kw"],"qualitys":["128k","320k","flac"],...}
 lx resolve   → {"url":"https://example.invalid/kw/123?q=flac&sig=902fbdd2b1df0c4f70b4a5d23525e932"}
 lx search    → {"error":"LX 音源协议没有 search 动作：..."}

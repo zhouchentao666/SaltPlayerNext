@@ -1,4 +1,4 @@
-/* Halite Script Host —— 音源脚本统一适配层（可编译运行的原型）
+/* SaltPlayerNext Script Host —— 音源脚本统一适配层（可编译运行的原型）
  *
  * 编译（跨平台统一走 CMake；命令行自检用 -DHALITE_BUILD_CLI=ON）。
  * 无 OpenSSL / libcurl 等外部依赖：MD5 内置实现，RNG 用系统 CSPRNG。

@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'acrylic.dart';
 import 'models.dart';
 import 'player.dart';
+import 'settings.dart';
 import 'sources.dart';
 import 'theme.dart';
+import 'titlebar.dart';
 
 class PlayerShell extends StatefulWidget {
   const PlayerShell({super.key});
@@ -19,10 +21,13 @@ class _PlayerShellState extends State<PlayerShell> {
   int navIndex = 0;
   bool showSources = false;
   bool showSearch = false;
+  bool showHqBadge = true;
   List<Track> searchResults = const <Track>[];
   final searchText = TextEditingController();
   final sourceText = TextEditingController();
   SourceKind newKind = SourceKind.musicFree;
+
+  static const int settingsIndex = 11;
 
   @override
   void initState() {
@@ -55,7 +60,7 @@ class _PlayerShellState extends State<PlayerShell> {
   void _toast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg, style: const TextStyle(fontSize: 12)),
+      content: Text(msg, style: AppTheme.text(12)),
       behavior: SnackBarBehavior.floating,
       duration: const Duration(seconds: 2),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -66,23 +71,34 @@ class _PlayerShellState extends State<PlayerShell> {
   Widget build(BuildContext context) {
     final desktop = Acrylic.isDesktop;
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Stack(children: [
-        const Positioned.fill(child: AmbientLight(active: true)),
-        Positioned.fill(
-          child: SafeArea(
-            child: Row(children: [
-              if (desktop) const SizedBox(width: HaliteTheme.sidebarWidth),
-              Expanded(child: _mainArea()),
-            ]),
-          ),
-        ),
-        if (desktop)
-          Positioned(left: 0, top: 0, bottom: 0, child: _sidebar()),
-        Align(alignment: Alignment.bottomCenter, child: _playerBar()),
-        if (showSources) _sourcesSheet(),
-        if (showSearch) _searchSheet(),
-      ]),
+      backgroundColor: AppTheme.surface,
+      body: SafeArea(
+        child: Stack(children: [
+          Column(children: [
+            AppTitleBar(
+              onSearch: () => setState(() => showSearch = !showSearch),
+            ),
+            Expanded(
+              child: Row(children: [
+                if (desktop) _sidebar(),
+                Expanded(
+                  child: navIndex == settingsIndex
+                      ? SettingsPage(
+                          sources: sources,
+                          showHqBadge: showHqBadge,
+                          onHqBadgeChanged: (v) => setState(() => showHqBadge = v),
+                          onOpenSources: () => setState(() => showSources = true),
+                        )
+                      : _mainArea(),
+                ),
+              ]),
+            ),
+            _playerBar(),
+          ]),
+          if (showSources) _sourcesSheet(),
+          if (showSearch) _searchSheet(),
+        ]),
+      ),
     );
   }
 
@@ -103,61 +119,60 @@ class _PlayerShellState extends State<PlayerShell> {
     (Icons.settings_outlined, '设置'),
   ];
 
-  Widget _sidebar() => GlassPanel(
-        radius: 0,
-        blur: 32,
-        child: SizedBox(
-          width: HaliteTheme.sidebarWidth,
-          child: Column(children: [
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-              child: Row(children: [
-                Container(
-                  width: 26, height: 26,
-                  decoration: BoxDecoration(color: HaliteTheme.accent, borderRadius: BorderRadius.circular(8)),
-                  child: const Icon(Icons.graphic_eq, size: 16, color: Colors.white),
-                ),
-                const SizedBox(width: 10),
-                const Text('Halite', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                const Spacer(),
-                const Icon(Icons.view_sidebar_outlined, size: 15, color: HaliteTheme.inkFaint),
-              ]),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                itemCount: _nav.length + 1,
-                itemBuilder: (c, i) {
-                  if (i == _nav.length) return _navTile(Icons.playlist_add_outlined, '新建歌单', -1);
-                  return _navTile(_nav[i].$1, _nav[i].$2, i);
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => setState(() => showSources = !showSources),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: showSources ? HaliteTheme.accentSoft : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: HaliteTheme.hairline),
-                  ),
-                  child: Row(children: [
-                    const Icon(Icons.extension_outlined, size: 16, color: HaliteTheme.accent),
-                    const SizedBox(width: 12),
-                    const Expanded(child: Text('音源管理', style: HaliteTheme.navItem)),
-                    Text('${sources.descriptors.length}', style: HaliteTheme.meta),
-                  ]),
-                ),
-              ),
-            ),
-          ]),
+  Widget _sidebar() => Container(
+        width: AppTheme.sidebarWidth,
+        decoration: const BoxDecoration(
+          color: AppTheme.sidebarSurface,
+          border: Border(right: BorderSide(color: AppTheme.hairline, width: 0.8)),
         ),
+        child: Column(children: [
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            child: Row(children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(color: AppTheme.accent, borderRadius: BorderRadius.circular(7)),
+                child: const Icon(Icons.graphic_eq, size: 15, color: Colors.white),
+              ),
+              const Spacer(),
+              const Icon(Icons.view_sidebar_outlined, size: 15, color: AppTheme.inkFaint),
+            ]),
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              itemCount: _nav.length + 1,
+              itemBuilder: (c, i) {
+                if (i == _nav.length) return _navTile(Icons.playlist_add_outlined, '新建歌单', -1);
+                return _navTile(_nav[i].$1, _nav[i].$2, i);
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => showSources = !showSources),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: showSources ? AppTheme.accentSoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.cardBorder),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.extension_outlined, size: 16, color: AppTheme.accent),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text('音源管理', style: AppTheme.navItem)),
+                  Text('${sources.descriptors.length}', style: AppTheme.meta),
+                ]),
+              ),
+            ),
+          ),
+        ]),
       );
 
   Widget _navTile(IconData icon, String label, int index) {
@@ -170,18 +185,22 @@ class _PlayerShellState extends State<PlayerShell> {
         margin: const EdgeInsets.symmetric(vertical: 1),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: active ? const Color(0x12000000) : Colors.transparent,
+          color: active ? AppTheme.surface : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(children: [
           if (active)
-            Container(width: 3, height: 18, margin: const EdgeInsets.only(right: 10),
-                decoration: BoxDecoration(color: HaliteTheme.accent, borderRadius: BorderRadius.circular(2)))
+            Container(
+              width: 3,
+              height: 18,
+              margin: const EdgeInsets.only(right: 10),
+              decoration: BoxDecoration(color: AppTheme.accent, borderRadius: BorderRadius.circular(2)),
+            )
           else
             const SizedBox(width: 13),
-          Icon(icon, size: 17, color: active ? HaliteTheme.accent : HaliteTheme.inkSub),
+          Icon(icon, size: 17, color: active ? AppTheme.accent : AppTheme.inkSub),
           const SizedBox(width: 12),
-          Text(label, style: HaliteTheme.navItem.copyWith(color: active ? HaliteTheme.ink : HaliteTheme.inkSub)),
+          Text(label, style: AppTheme.navItem.copyWith(color: active ? AppTheme.ink : AppTheme.inkSub)),
         ]),
       ),
     );
@@ -195,10 +214,9 @@ class _PlayerShellState extends State<PlayerShell> {
           Padding(
             padding: const EdgeInsets.fromLTRB(28, 20, 24, 8),
             child: Row(children: [
-              Text(_nav[navIndex.clamp(0, _nav.length - 1)].$2,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+              Text(_nav[navIndex.clamp(0, _nav.length - 1)].$2, style: AppTheme.pageTitle),
               const SizedBox(width: 10),
-              Text('${player.library?.total ?? 0}', style: HaliteTheme.meta.copyWith(fontSize: 14)),
+              Text('${player.library?.total ?? 0}', style: AppTheme.meta.copyWith(fontSize: 14)),
               const Spacer(),
               _toolButton(Icons.check_circle_outline, '多选', () {}),
               _toolButton(Icons.swap_vert, '排序', () {}),
@@ -217,7 +235,6 @@ class _PlayerShellState extends State<PlayerShell> {
             ]),
           ),
           Expanded(child: _trackList()),
-          SizedBox(height: HaliteTheme.playerBarHeight),
         ]),
       );
 
@@ -226,8 +243,10 @@ class _PlayerShellState extends State<PlayerShell> {
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(8),
-              child: Icon(icon, size: 18, color: HaliteTheme.inkSub)),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Icon(icon, size: 18, color: AppTheme.inkSub),
+          ),
         ),
       );
 
@@ -237,15 +256,15 @@ class _PlayerShellState extends State<PlayerShell> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
-            color: const Color(0x10FFFFFF),
+            color: AppTheme.hover,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: HaliteTheme.hairline),
+            border: Border.all(color: AppTheme.cardBorder),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 15, color: HaliteTheme.inkSub),
+            Icon(icon, size: 15, color: AppTheme.inkSub),
             if (label.isNotEmpty) ...[
               const SizedBox(width: 6),
-              Text(label, style: HaliteTheme.navItem.copyWith(fontSize: 12)),
+              Text(label, style: AppTheme.navItem.copyWith(fontSize: 12)),
             ],
           ]),
         ),
@@ -256,11 +275,11 @@ class _PlayerShellState extends State<PlayerShell> {
     if (lib == null) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     if (lib.total == 0) {
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.library_music_outlined, size: 42, color: HaliteTheme.inkFaint),
+        const Icon(Icons.library_music_outlined, size: 42, color: AppTheme.inkFaint),
         const SizedBox(height: 12),
-        const Text('还没有歌曲', style: HaliteTheme.subtitle),
+        Text('还没有歌曲', style: AppTheme.subtitle),
         const SizedBox(height: 6),
-        Text('原生侧扫描媒体库后会出现在这里', style: HaliteTheme.meta),
+        Text('原生侧扫描媒体库后会出现在这里', style: AppTheme.meta),
       ]));
     }
     return ListView.builder(
@@ -282,57 +301,83 @@ class _PlayerShellState extends State<PlayerShell> {
 
   Widget _sectionLetter(String k) => Padding(
         padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
-        child: Text(k, style: HaliteTheme.groupLetter),
+        child: Text(k, style: AppTheme.groupLetter),
       );
 
   Widget _trackRow(Track t) {
     final active = player.current?.id == t.id;
     return InkWell(
-      borderRadius: BorderRadius.circular(HaliteTheme.radius),
+      borderRadius: BorderRadius.circular(AppTheme.radius),
       onTap: () => _play(t),
       child: Container(
-        height: HaliteTheme.rowHeight,
+        height: AppTheme.rowHeight,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: active ? HaliteTheme.accentSoft.withOpacity(0.8) : Colors.transparent,
-          borderRadius: BorderRadius.circular(HaliteTheme.radius),
+          color: active ? AppTheme.accentSoft.withOpacity(0.8) : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppTheme.radius),
         ),
         child: Row(children: [
-          _cover(t, HaliteTheme.coverSize),
+          _cover(t, AppTheme.coverSize),
           const SizedBox(width: 12),
-          Expanded(flex: 3, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Flexible(child: Text(t.title, overflow: TextOverflow.ellipsis,
-                  style: HaliteTheme.title.copyWith(color: active ? HaliteTheme.accent : HaliteTheme.ink))),
-              if (t.hq) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  decoration: BoxDecoration(color: HaliteTheme.hq.withOpacity(0.12), borderRadius: BorderRadius.circular(3)),
-                  child: const Text('HQ', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: HaliteTheme.hq)),
+          Expanded(
+            flex: 3,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(
+                      t.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.title.copyWith(color: active ? AppTheme.accent : AppTheme.ink),
+                    ),
+                  ),
+                  if (t.hq && showHqBadge) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: AppTheme.hq.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text('HQ', style: AppTheme.text(9, color: AppTheme.hq, weight: FontWeight.w500)),
+                    ),
+                  ],
+                ]),
+                const SizedBox(height: 3),
+                Text(
+                  t.artist,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.subtitle.copyWith(color: active ? AppTheme.accent.withOpacity(0.75) : AppTheme.inkSub),
                 ),
               ],
-            ]),
-            const SizedBox(height: 3),
-            Text(t.artist, overflow: TextOverflow.ellipsis,
-                style: HaliteTheme.subtitle.copyWith(color: active ? HaliteTheme.accent.withOpacity(0.75) : HaliteTheme.inkSub)),
-          ])),
-          Expanded(flex: 3, child: Text(t.album, overflow: TextOverflow.ellipsis, style: HaliteTheme.meta)),
+            ),
+          ),
+          Expanded(flex: 3, child: Text(t.album, overflow: TextOverflow.ellipsis, style: AppTheme.meta)),
           const SizedBox(width: 12),
-          SizedBox(width: 46, child: Text(t.durationText, textAlign: TextAlign.right,
-              style: HaliteTheme.meta.copyWith(color: active ? HaliteTheme.accent : HaliteTheme.inkFaint))),
+          SizedBox(
+            width: 46,
+            child: Text(
+              t.durationText,
+              textAlign: TextAlign.right,
+              style: AppTheme.meta.copyWith(color: active ? AppTheme.accent : AppTheme.inkFaint),
+            ),
+          ),
         ]),
       ),
     );
   }
 
   Widget _cover(Track t, double size) => Container(
-        width: size, height: size,
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(9),
           gradient: LinearGradient(
-            begin: Alignment.topLeft, end: Alignment.bottomRight,
-            colors: [HaliteTheme.ambientBlue.withOpacity(0.85), HaliteTheme.ambientOrange.withOpacity(0.8)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [AppTheme.ambientBlue.withOpacity(0.85), AppTheme.ambientOrange.withOpacity(0.8)],
           ),
         ),
         child: const Icon(Icons.music_note, size: 18, color: Colors.white70),
@@ -346,50 +391,68 @@ class _PlayerShellState extends State<PlayerShell> {
           final t = player.current;
           final total = t?.durationMs ?? 0;
           final pos = player.positionMs.clamp(0, total > 0 ? total : 1);
-          return GlassPanel(
-            radius: 0,
-            blur: 28,
-            child: Container(
-              height: HaliteTheme.playerBarHeight,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: HaliteTheme.hairline, width: 0.6))),
-              child: Row(children: [
-                if (t != null) _cover(t, 46) else Container(width: 46, height: 46,
-                    decoration: BoxDecoration(color: const Color(0x10000000), borderRadius: BorderRadius.circular(9))),
-                const SizedBox(width: 12),
-                SizedBox(width: 150, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t?.title ?? '未在播放', overflow: TextOverflow.ellipsis, style: HaliteTheme.title),
-                  const SizedBox(height: 3),
-                  Text(t?.artist ?? 'Halite Player', overflow: TextOverflow.ellipsis, style: HaliteTheme.subtitle),
-                ])),
-                IconButton(icon: const Icon(Icons.skip_previous_rounded, size: 22), onPressed: player.previous),
-                IconButton(
-                  icon: Icon(player.isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
-                      size: 34, color: HaliteTheme.accent),
-                  onPressed: player.toggle,
+          return Container(
+            height: AppTheme.playerBarHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            decoration: const BoxDecoration(
+              color: AppTheme.surface,
+              border: Border(top: BorderSide(color: AppTheme.hairline, width: 0.8)),
+            ),
+            child: Row(children: [
+              if (t != null)
+                _cover(t, 46)
+              else
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(color: AppTheme.hover, borderRadius: BorderRadius.circular(9)),
                 ),
-                IconButton(icon: const Icon(Icons.skip_next_rounded, size: 22), onPressed: player.next),
-                const SizedBox(width: 8),
-                Text(_ms(pos), style: HaliteTheme.meta),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(trackHeight: 2, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5)),
-                    child: Slider(
-                      value: pos.toDouble(),
-                      max: (total > 0 ? total : 1).toDouble(),
-                      onChanged: (v) => player.seekTo(v.toInt()),
-                    ),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 150,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t?.title ?? '未在播放', overflow: TextOverflow.ellipsis, style: AppTheme.title),
+                    const SizedBox(height: 3),
+                    Text(t?.artist ?? 'SaltPlayerNext', overflow: TextOverflow.ellipsis, style: AppTheme.subtitle),
+                  ],
+                ),
+              ),
+              IconButton(icon: const Icon(Icons.skip_previous_rounded, size: 22), onPressed: player.previous),
+              IconButton(
+                icon: Icon(
+                  player.isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
+                  size: 34,
+                  color: AppTheme.accent,
+                ),
+                onPressed: player.toggle,
+              ),
+              IconButton(icon: const Icon(Icons.skip_next_rounded, size: 22), onPressed: player.next),
+              const SizedBox(width: 8),
+              Text(_ms(pos), style: AppTheme.meta),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 2,
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                  ),
+                  child: Slider(
+                    value: pos.toDouble(),
+                    max: (total > 0 ? total : 1).toDouble(),
+                    onChanged: (v) => player.seekTo(v.toInt()),
                   ),
                 ),
-                Text(_ms(total), style: HaliteTheme.meta),
-                const SizedBox(width: 12),
-                _qualityMenu(),
-                IconButton(icon: const Icon(Icons.volume_up_outlined, size: 18), onPressed: () {}),
-                const SizedBox(width: 6),
-                _chip(Icons.repeat_one, '', () => player.setLoopMode(
-                    LoopMode.values[(player.loop.index + 1) % LoopMode.values.length])),
-              ]),
-            ),
+              ),
+              Text(_ms(total), style: AppTheme.meta),
+              const SizedBox(width: 12),
+              _qualityMenu(),
+              IconButton(icon: const Icon(Icons.volume_up_outlined, size: 18), onPressed: () {}),
+              const SizedBox(width: 6),
+              _chip(Icons.repeat_one, '', () => player.setLoopMode(
+                  LoopMode.values[(player.loop.index + 1) % LoopMode.values.length])),
+            ]),
           );
         },
       );
@@ -400,12 +463,12 @@ class _PlayerShellState extends State<PlayerShell> {
         tooltip: '音质',
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         itemBuilder: (c) => Quality.values
-            .map((q) => PopupMenuItem(value: q, height: 34, child: Text(q.label, style: HaliteTheme.navItem)))
-            .toList(),
+            .map((q) => PopupMenuItem(value: q, height: 34, child: Text(q.label, style: AppTheme.navItem)))
+            .toList(growable: false),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          decoration: BoxDecoration(border: Border.all(color: HaliteTheme.hairline), borderRadius: BorderRadius.circular(6)),
-          child: Text(sources.quality.label, style: HaliteTheme.meta.copyWith(fontSize: 11)),
+          decoration: BoxDecoration(border: Border.all(color: AppTheme.cardBorder), borderRadius: BorderRadius.circular(6)),
+          child: Text(sources.quality.label, style: AppTheme.meta.copyWith(fontSize: 11)),
         ),
       );
 
@@ -426,12 +489,12 @@ class _PlayerShellState extends State<PlayerShell> {
             child: Text(
               '应用不内置任何可播放音源。导入 MusicFree 插件或 LX Music 音源脚本后，'
               '脚本在 QuickJS 沙箱中运行（无 WebView），只能经宿主代理发起网络请求。',
-              style: HaliteTheme.subtitle,
+              style: AppTheme.subtitle,
             ),
           ),
           Expanded(
             child: sources.descriptors.isEmpty
-                ? const Center(child: Text('尚未安装音源', style: HaliteTheme.meta))
+                ? Center(child: Text('尚未安装音源', style: AppTheme.meta))
                 : ListView.separated(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     itemCount: sources.descriptors.length,
@@ -440,14 +503,19 @@ class _PlayerShellState extends State<PlayerShell> {
                       final d = sources.descriptors[i];
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                        leading: Icon(d.kind == SourceKind.lxMusic ? Icons.bolt_outlined : Icons.extension_outlined,
-                            size: 20, color: HaliteTheme.accent),
-                        title: Text(d.name, style: HaliteTheme.title),
-                        subtitle: Text('${d.kind.label} · ${d.version.isEmpty ? '无版本' : d.version} · '
-                            '${d.canSearch ? '可搜索' : '仅取链'} · ${d.capabilities.length} 项能力',
-                            style: HaliteTheme.subtitle),
+                        leading: Icon(
+                          d.kind == SourceKind.lxMusic ? Icons.bolt_outlined : Icons.extension_outlined,
+                          size: 20,
+                          color: AppTheme.accent,
+                        ),
+                        title: Text(d.name, style: AppTheme.title),
+                        subtitle: Text(
+                          '${d.kind.label} · ${d.version.isEmpty ? '无版本' : d.version} · '
+                          '${d.canSearch ? '可搜索' : '仅取链'} · ${d.capabilities.length} 项能力',
+                          style: AppTheme.subtitle,
+                        ),
                         trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18, color: HaliteTheme.inkFaint),
+                          icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.inkFaint),
                           onPressed: () => sources.remove(d.id),
                         ),
                       );
@@ -462,7 +530,7 @@ class _PlayerShellState extends State<PlayerShell> {
                 ...SourceKind.values.map((k) => Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        label: Text(k.label, style: const TextStyle(fontSize: 11)),
+                        label: Text(k.label, style: AppTheme.text(11)),
                         selected: newKind == k,
                         onSelected: (_) => setState(() => newKind = k),
                       ),
@@ -472,10 +540,10 @@ class _PlayerShellState extends State<PlayerShell> {
               TextField(
                 controller: sourceText,
                 maxLines: 3,
-                style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                style: AppTheme.text(11),
                 decoration: InputDecoration(
                   hintText: '粘贴 .js 脚本内容，或填写订阅地址（由原生侧下载后载入）',
-                  hintStyle: HaliteTheme.meta,
+                  hintStyle: AppTheme.meta,
                   isDense: true,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 ),
@@ -484,7 +552,7 @@ class _PlayerShellState extends State<PlayerShell> {
               Row(children: [
                 if (sources.busy) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                 if (sources.lastError != null)
-                  Expanded(child: Text(sources.lastError!, style: const TextStyle(fontSize: 11, color: Colors.redAccent))),
+                  Expanded(child: Text(sources.lastError!, style: AppTheme.text(11, color: Colors.redAccent))),
                 const Spacer(),
                 FilledButton(
                   onPressed: () async {
@@ -492,9 +560,11 @@ class _PlayerShellState extends State<PlayerShell> {
                     if (ok) {
                       sourceText.clear();
                       _toast('音源已加载');
-                    } else _toast(sources.lastError ?? '加载失败');
+                    } else {
+                      _toast(sources.lastError ?? '加载失败');
+                    }
                   },
-                  child: const Text('导入音源', style: TextStyle(fontSize: 12)),
+                  child: Text('导入音源', style: AppTheme.buttonLabel),
                 ),
               ]),
             ]),
@@ -516,10 +586,10 @@ class _PlayerShellState extends State<PlayerShell> {
                 child: TextField(
                   controller: searchText,
                   autofocus: true,
-                  style: HaliteTheme.title,
+                  style: AppTheme.title,
                   decoration: InputDecoration(
                     hintText: '搜索歌曲（走 MusicFree 插件的 search）',
-                    hintStyle: HaliteTheme.meta,
+                    hintStyle: AppTheme.meta,
                     prefixIcon: const Icon(Icons.search, size: 18),
                     isDense: true,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -528,23 +598,29 @@ class _PlayerShellState extends State<PlayerShell> {
                 ),
               ),
               const SizedBox(width: 10),
-              FilledButton(onPressed: () => _doSearch(searchText.text), child: const Text('搜索', style: TextStyle(fontSize: 12))),
+              FilledButton(
+                onPressed: () => _doSearch(searchText.text),
+                child: Text('搜索', style: AppTheme.buttonLabel),
+              ),
             ]),
           ),
           Expanded(
             child: searchResults.isEmpty
-                ? Center(child: Text(
-                    sources.searchable.isEmpty ? '请先安装带 search 能力的 MusicFree 插件' : '输入关键词开始搜索',
-                    style: HaliteTheme.meta))
+                ? Center(
+                    child: Text(
+                      sources.searchable.isEmpty ? '请先安装带 search 能力的 MusicFree 插件' : '输入关键词开始搜索',
+                      style: AppTheme.meta,
+                    ),
+                  )
                 : ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     itemCount: searchResults.length,
                     itemBuilder: (c, i) => ListTile(
                       dense: true,
                       leading: _cover(searchResults[i], 38),
-                      title: Text(searchResults[i].title, style: HaliteTheme.title),
-                      subtitle: Text('${searchResults[i].artist} · ${searchResults[i].album}', style: HaliteTheme.subtitle),
-                      trailing: Text(searchResults[i].durationText, style: HaliteTheme.meta),
+                      title: Text(searchResults[i].title, style: AppTheme.title),
+                      subtitle: Text('${searchResults[i].artist} · ${searchResults[i].album}', style: AppTheme.subtitle),
+                      trailing: Text(searchResults[i].durationText, style: AppTheme.meta),
                       onTap: () {
                         final t = searchResults[i];
                         setState(() => showSearch = false);
@@ -563,7 +639,13 @@ class _PlayerShellState extends State<PlayerShell> {
     if (r.isEmpty) _toast(sources.lastError ?? '没有结果');
   }
 
-  Widget _overlay({required String title, required double width, required VoidCallback onClose, required Widget child}) => Positioned.fill(
+  Widget _overlay({
+    required String title,
+    required double width,
+    required VoidCallback onClose,
+    required Widget child,
+  }) =>
+      Positioned.fill(
         child: GestureDetector(
           onTap: onClose,
           child: Container(
@@ -573,7 +655,6 @@ class _PlayerShellState extends State<PlayerShell> {
               onTap: () {},
               child: GlassPanel(
                 radius: 18,
-                blur: 36,
                 child: SizedBox(
                   width: width,
                   height: 470,
@@ -581,7 +662,7 @@ class _PlayerShellState extends State<PlayerShell> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
                       child: Row(children: [
-                        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        Text(title, style: AppTheme.text(16, weight: FontWeight.w500)),
                         const Spacer(),
                         IconButton(icon: const Icon(Icons.close, size: 18), onPressed: onClose),
                       ]),

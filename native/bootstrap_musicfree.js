@@ -10,13 +10,13 @@
   g.exports = g.module.exports;
   // 不开放任意模块加载：脚本不能触碰宿主文件系统或进程。
   g.require = function (id) {
-    throw new Error('[halite] 不允许加载外部模块: ' + id + '（请把依赖打包进插件文件）');
+    throw new Error('[saltplayernext] 不允许加载外部模块: ' + id + '（请把依赖打包进插件文件）');
   };
-  g.process = { env: {}, platform: 'halite', version: '0.1.0' };
+  g.process = { env: {}, platform: 'saltplayernext', version: '0.1.0' };
   g.Buffer = {
     from: (s) => (typeof s === 'string' ? s : ''),
   };
-  g.env = { getDeviceInfo: () => ({ platform: 'halite' }) };
+  g.env = { getDeviceInfo: () => ({ platform: 'saltplayernext' }) };
 
   // --- 网络：全部经宿主代理，脚本拿不到原生 socket ---
   function rawHttp(url, options) {
@@ -51,7 +51,7 @@
     post: (url, body, cfg) => g.fetch(url, { ...(cfg || {}), method: 'POST', body }),
   };
 
-  // --- 统一入口：把 MusicFree 方法映射到 Halite 的 4 个 method ---
+  // --- 统一入口：把 MusicFree 方法映射到 SaltPlayerNext 的 4 个 method ---
   const MF_METHODS = {
     search: 'search',
     resolve: 'getMediaSource',

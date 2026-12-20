@@ -10,7 +10,7 @@ import 'models.dart';
 /// 不持有任何 PCM 缓冲或位图，常驻内存可忽略。
 class PlayerController extends ChangeNotifier {
   PlayerController() {
-    _sub = HaliteBridge.events.listen(_onEvent);
+    _sub = SaltPlayerNextBridge.events.listen(_onEvent);
   }
 
   StreamSubscription<Map<dynamic, dynamic>>? _sub;
@@ -25,7 +25,7 @@ class PlayerController extends ChangeNotifier {
   bool get isPlaying => state == PlayState.playing;
 
   Future<void> load() async {
-    library = await HaliteBridge.scanLibrary();
+    library = await SaltPlayerNextBridge.scanLibrary();
     notifyListeners();
   }
 
@@ -55,16 +55,16 @@ class PlayerController extends ChangeNotifier {
     positionMs = 0;
     state = PlayState.buffering;
     notifyListeners();
-    await HaliteBridge.setQueue(library!.flat, startIndex: library!.flat.indexOf(t));
-    await HaliteBridge.setLoop(loop);
-    await HaliteBridge.play(t.id);
+    await SaltPlayerNextBridge.setQueue(library!.flat, startIndex: library!.flat.indexOf(t));
+    await SaltPlayerNextBridge.setLoop(loop);
+    await SaltPlayerNextBridge.play(t.id);
   }
 
   Future<void> toggle() async {
     if (isPlaying) {
-      await HaliteBridge.pause();
+      await SaltPlayerNextBridge.pause();
     } else {
-      await HaliteBridge.resume();
+      await SaltPlayerNextBridge.resume();
     }
   }
 
@@ -85,14 +85,14 @@ class PlayerController extends ChangeNotifier {
   Future<void> setLoopMode(LoopMode m) async {
     loop = m;
     notifyListeners();
-    await HaliteBridge.setLoop(m);
+    await SaltPlayerNextBridge.setLoop(m);
   }
 
-  Future<void> seekTo(int ms) => HaliteBridge.seek(ms);
+  Future<void> seekTo(int ms) => SaltPlayerNextBridge.seek(ms);
   Future<void> setVolumeTo(double v) async {
     volume = v.clamp(0.0, 1.0);
     notifyListeners();
-    await HaliteBridge.setVolume(volume);
+    await SaltPlayerNextBridge.setVolume(volume);
   }
 
   @override

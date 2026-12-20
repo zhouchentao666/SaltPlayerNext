@@ -122,7 +122,7 @@ class SourceController extends ChangeNotifier {
         },
       );
 
-  /// MusicFree 的 IMusicItem -> Halite Track。原始字段全部留在 extra 里，
+  /// MusicFree 的 IMusicItem -> SaltPlayerNext Track。原始字段全部留在 extra 里，
   /// 这样 LX 脚本需要 songmid / hash 等平台专属 id 时不会被裁掉。
   Track _toTrack(Map<dynamic, dynamic> m, String sourceId) {
     final title = m['title']?.toString() ?? '未知歌曲';

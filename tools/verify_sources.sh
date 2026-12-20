@@ -54,11 +54,11 @@ expect "$out" url=https://example.invalid/audio/mf-001.mp3
 
 echo "== 4/8 MusicFree lyric =="
 out=$(run mf "$X/demo_musicfree.js" lyric '{"musicItem":{"id":"mf-001"}}'); echo "$out"
-python3 -c 'import json,sys;d=json.loads(sys.argv[1]);assert "Halite" in d["rawLrc"],d' "$out"
+python3 -c 'import json,sys;d=json.loads(sys.argv[1]);assert "音源适配层已就绪" in d["rawLrc"],d' "$out"
 
 echo "== 5/8 LX descriptor =="
 out=$(run lx "$X/demo_lx.js" descriptor); echo "$out"
-expect "$out" kind=lxmusic name="Halite 示例洛雪源" version=1.0.0
+expect "$out" kind=lxmusic name="SaltPlayerNext 示例洛雪源" version=1.0.0
 python3 -c 'import json,sys;d=json.loads(sys.argv[1]);assert "kw" in d["platforms"];assert set(["128k","320k","flac"]) <= set(d["qualitys"]);assert "musicUrl" in d["capabilities"]' "$out"
 
 echo "== 6/8 LX resolve (md5 + 音质透传) =="

@@ -1,8 +1,8 @@
 /**
- * @name Halite 示例洛雪源
+ * @name SaltPlayerNext 示例洛雪源
  * @description 事件驱动 LX 音源脚本，用于验证 inited / request 协议
  * @version 1.0.0
- * @author halite
+ * @author saltplayernext
  * @homepage https://example.invalid
  */
 

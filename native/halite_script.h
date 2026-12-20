@@ -1,4 +1,4 @@
-/* Halite Script Host - 统一音源适配层（非 WebView）
+/* SaltPlayerNext Script Host - 统一音源适配层（非 WebView）
  *
  * 用 QuickJS 原生引擎在同一进程内执行用户音源脚本，兼容两套协议：
  *   HS_KIND_MUSICFREE : MusicFree 插件（CommonJS module.exports）

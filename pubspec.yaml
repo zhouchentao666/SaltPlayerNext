@@ -1,5 +1,5 @@
-name: halite
-description: "Halite Player - a lightweight, native-rendered cross-platform music player."
+name: saltplayernext
+description: "SaltPlayerNext - a lightweight, native-rendered cross-platform music player."
 publish_to: 'none'
 version: 0.1.0+1
 

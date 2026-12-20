@@ -12,7 +12,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MARKER = "# --- Halite native script host (added by CI) ---"
+MARKER = "# --- SaltPlayerNext native script host (added by CI) ---"
 
 # 静态库由 native/CMakeLists.txt 统一输出到 build/lib（含 VS 多配置 generator）。
 LIBDIR = "${HALITE_NATIVE_DIR}/build/lib"
