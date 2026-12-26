@@ -48,6 +48,10 @@ int hs_unload(HS_Host *host, const char *id);
 typedef char *(*HS_HttpFn)(const char *url, const char *options_json);
 void hs_set_http(HS_Host *host, HS_HttpFn fn);
 
+/* 由宿主在 hs_load 之前调用，指向含 bootstrap_musicfree.js / bootstrap_lx.js 的目录。
+ * Qt 版把两个 bootstrap 从 qrc 释放到临时目录后注入这里；CLI 用 --bootstrap-dir= 覆盖。 */
+void hs_set_bootstrap_dir(const char *dir);
+
 #ifdef __cplusplus
 }
 #endif

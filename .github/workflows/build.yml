@@ -1,26 +1,22 @@
 name: build
 
-# 五平台产物：Windows exe(zip) / Android apk / Linux / macOS / iOS(未签名 ipa)。
-# 触发：打 v* 标签、手动运行；PR 只跑 ci.yml 的门禁，不烧构建机时。
 on:
   push:
-    tags: ["v*"]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       only:
-        description: "只构建某个平台（留空=全部）"
-        type: choice
+        description: 只构建某个平台
+        required: false
         default: all
+        type: choice
         options: [all, windows, android, linux, macos, ios]
 
 permissions:
   contents: write
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
+  QT_VERSION: '6.8.*'
   QUICKJS_CACHE_VERSION: v1
 
 jobs:
@@ -32,81 +28,50 @@ jobs:
     needs: verify
     if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'windows' || github.event_name == 'push'
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/cache@v4
         with:
           path: native/third_party/quickjs
           key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
-
       - name: 拉取 QuickJS
         shell: bash
         run: bash tools/fetch_quickjs.sh
-
-      - uses: subosito/flutter-action@v2
+      - uses: jurplel/install-qt-action@v4
         with:
-          channel: stable
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          arch: win64_msvc2022_64
           cache: true
-
-      # 仓库只维护 lib/ 与 native/，平台 runner 由 CI 现场生成，避免提交大段模板代码。
-      - name: 生成 Windows runner
-        run: flutter create . --platforms=windows --project-name saltplayernext --org dev.saltplayernext
-
-      # 去掉系统标题栏（WS_OVERLAPPEDWINDOW），接通自绘标题栏的窗口动作。
-      # 必须在 link_native.py 之前跑：两者都会改 runner/CMakeLists.txt。
-      - name: 自定义标题栏原生补丁
-        run: python tools/patch_windows_runner.py
-
-      # 诊断性步骤：C 层编译失败不阻塞 exe 出包（原生 MethodChannel 尚未实现，
-      # 静态库当前也没有调用方，链不进去不影响 app 功能；日志始终上传供排障）。
-      - name: 编译 QuickJS 音源宿主静态库
-        id: native_lib
-        continue-on-error: true
+      - name: CMake 构建
         shell: bash
         run: |
           set -eo pipefail
-          cmake --version 2>&1 | tee cmake-windows.log
-          # 不写死 -G：让 windows-latest 的默认 generator 生效；#1 已验证 -A x64 可过 configure。
-          # VS 是多配置 generator，CMAKE_BUILD_TYPE 无效（会报 unused-cli 警告），构建时用 --config Release 指定。
-          cmake -S native -B native/build -A x64 2>&1 | tee -a cmake-windows.log
-          cmake --build native/build --config Release --parallel 2 2>&1 | tee -a cmake-windows.log
-          # 多配置 generator 可能把 .lib 放进 Release/，统一归位并打印实际路径。
-          python tools/collect_libs.py native/build 2>&1 | tee -a cmake-windows.log || true
-          test -f native/build/lib/halite_script.lib
-          test -f native/build/lib/quickjs.lib
-
-      - name: 把音源宿主链入 Runner.exe
-        if: steps.native_lib.outcome == 'success'
-        run: python tools/link_native.py windows
-
-      - name: 音源宿主未链入提示
-        if: steps.native_lib.outcome != 'success'
-        run: echo "::warning::C 音源宿主编译失败，本次 exe 不含 QuickJS 宿主；详见 cmake-log-windows"
-
-      - name: 构建 exe
-        run: flutter build windows --release
-
+          cmake -S . -B build/win -A x64 -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" 2>&1 | tee cmake-windows.log
+          cmake --build build/win --config Release --parallel 2 2>&1 | tee -a cmake-windows.log
+      - name: 部署 Qt 运行库
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -Filter saltplayernext.exe build/win | Select-Object -First 1
+          if (-not $exe) { throw "saltplayernext.exe not found" }
+          & "${env:QT_ROOT_DIR}/bin/windeployqt.exe" --release --no-translations --no-system-d3d-compiler --qmldir qml $exe.FullName
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Recurse -Force "$($exe.DirectoryName)/*" dist/
       - name: 打包
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SaltPlayerNext-Windows-x64.zip
-
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath SaltPlayerNext-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: SaltPlayerNext-Windows-x64
           path: SaltPlayerNext-Windows-x64.zip
           if-no-files-found: error
-
       - name: 上传 CMake 日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: cmake-log-windows
-          path: |
-            cmake-windows.log
-            native/build/CMakeFiles/CMakeConfigureLog.yaml
-            native/build/CMakeFiles/CMakeOutput.log
-            native/build/CMakeFiles/CMakeError.log
+          path: cmake-windows.log
           if-no-files-found: ignore
 
   build-android:
@@ -114,72 +79,58 @@ jobs:
     needs: verify
     if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'android' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/cache@v4
         with:
           path: native/third_party/quickjs
           key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
-
+      - name: 拉取 QuickJS
+        run: bash tools/fetch_quickjs.sh
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
-
-      - uses: subosito/flutter-action@v2
+          java-version: '17'
+      - uses: jurplel/install-qt-action@v4
         with:
-          channel: stable
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          arch: android_arm64_v8a
           cache: true
-
-      - name: 生成 Android runner
-        run: flutter create . --platforms=android --project-name saltplayernext --org dev.saltplayernext
-
       - name: 定位 Android NDK
-        run: |
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          NDK=""
-          for d in "$SDK/ndk"/*; do
-            [ -f "$d/build/cmake/android.toolchain.cmake" ] && NDK="$d"
-          done
-          if [ -z "$NDK" ]; then
-            echo "预装 NDK 不可用，改用 sdkmanager 安装"
-            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-            "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.3.11579264"
-            NDK="$SDK/ndk/26.3.11579264"
-          fi
-          test -f "$NDK/build/cmake/android.toolchain.cmake"
-          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "使用 NDK: $NDK"
-
-      - name: NDK 编译 libhalite_script.so
+        shell: bash
         run: |
           set -eo pipefail
-          cmake -S native -B build/android \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
-            -DCMAKE_BUILD_TYPE=Release -DHALITE_BUILD_CLI=OFF 2>&1 | tee cmake-android.log
-          cmake --build build/android --parallel 2 2>&1 | tee -a cmake-android.log
-          test -f build/android/jniLibs/arm64-v8a/libhalite_script.so
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          cp build/android/jniLibs/arm64-v8a/libhalite_script.so android/app/src/main/jniLibs/arm64-v8a/
-
-      - name: 构建 apk
-        run: flutter build apk --release --target-platform android-arm64
-
-      - name: 重命名产物
-        run: cp build/app/outputs/flutter-apk/app-release.apk SaltPlayerNext-android-arm64.apk
-
+          for v in "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK_HOME:-}" \
+                   "$ANDROID_HOME/ndk/"* "$ANDROID_SDK_ROOT/ndk/"*; do
+            if [ -n "$v" ] && [ -f "$v/build/cmake/android.toolchain.cmake" ]; then
+              echo "ANDROID_NDK_ROOT=$v" >> "$GITHUB_ENV"; echo "picked $v"; exit 0
+            fi
+          done
+          echo "::error::未找到带 build/cmake/android.toolchain.cmake 的 NDK"
+          exit 1
+      - name: CMake 构建 apk
+        shell: bash
+        run: |
+          set -eo pipefail
+          TOOLCHAIN="${QT_ROOT_DIR}/lib/cmake/Qt6/qt.toolchain.cmake"
+          cmake -S . -B build/android -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+            -DQT_ANDROID_SDK_BUILD_TOOLS_REVISION=latest 2>&1 | tee cmake-android.log
+          cmake --build build/android --target apk --parallel 2 2>&1 | tee -a cmake-android.log
+          APK=$(find build/android -name "*.apk" | head -1)
+          test -n "$APK"
+          cp "$APK" SaltPlayerNext-android-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
           name: SaltPlayerNext-android-arm64
           path: SaltPlayerNext-android-arm64.apk
           if-no-files-found: error
-
-      - name: 上传 CMake 日志（失败时）
-        if: failure()
+      - name: 上传 CMake 日志
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: cmake-log-android
@@ -191,53 +142,41 @@ jobs:
     needs: verify
     if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'linux' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/cache@v4
         with:
           path: native/third_party/quickjs
           key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
-
-      - name: 安装 Linux 构建依赖
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq clang cmake ninja-build libgtk-3-dev liblzma-dev libsecret-1-dev
-
-      - uses: subosito/flutter-action@v2
+      - name: 拉取 QuickJS
+        run: bash tools/fetch_quickjs.sh
+      - uses: jurplel/install-qt-action@v4
         with:
-          channel: stable
+          version: ${{ env.QT_VERSION }}
+          host: linux
           cache: true
-
-      - name: 生成 Linux runner
-        run: flutter create . --platforms=linux --project-name saltplayernext --org dev.saltplayernext
-
-      - name: 编译 QuickJS 音源宿主静态库
+          install-deps: true
+      - name: CMake 构建
         run: |
           set -eo pipefail
-          cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee cmake-linux.log
-          cmake --build native/build --parallel 2 2>&1 | tee -a cmake-linux.log
-          test -f native/build/lib/libhalite_script.a
-          test -f native/build/lib/libquickjs.a
-
-      - name: 把音源宿主链入 runner
-        run: python3 tools/link_native.py linux
-
-      - name: 构建
-        run: flutter build linux --release
-
+          cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" 2>&1 | tee cmake-linux.log
+          cmake --build build/linux --parallel 2 2>&1 | tee -a cmake-linux.log
+          BIN=$(find build/linux -maxdepth 1 -type f -name saltplayernext -perm -u+x | head -1)
+          test -n "$BIN"
+          mkdir -p dist/bin
+          cp "$BIN" dist/bin/
+          echo "运行需要系统 Qt 6 运行库（libQt6Quick/Qt6Qml/Qt6Network）" > dist/README.txt
       - name: 打包
-        run: tar czf SaltPlayerNext-Linux-x64.tar.gz -C build/linux/x64/release/bundle .
-
+        run: tar czf SaltPlayerNext-Linux-x64.tar.gz -C dist .
       - uses: actions/upload-artifact@v4
         with:
           name: SaltPlayerNext-Linux-x64
           path: SaltPlayerNext-Linux-x64.tar.gz
           if-no-files-found: error
-
-      - name: 上传 CMake 日志（失败时）
-        if: failure()
+      - name: 上传 CMake 日志
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: cmake-log-linux
@@ -252,94 +191,103 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/cache@v4
         with:
           path: native/third_party/quickjs
           key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
-
       - name: 拉取 QuickJS
         run: bash tools/fetch_quickjs.sh
-
-      - uses: subosito/flutter-action@v2
+      - uses: jurplel/install-qt-action@v4
         with:
-          channel: stable
+          version: ${{ env.QT_VERSION }}
+          host: mac
           cache: true
-
-      - name: 生成 macOS runner
-        run: flutter create . --platforms=macos --project-name saltplayernext --org dev.saltplayernext
-
-      # 验证 C 适配层能在 Apple 工具链下编译；链入 Xcode 工程按 native/PLATFORMS.md 契约。
-      - name: 编译 QuickJS 音源宿主静态库
+      - name: CMake 构建
         run: |
-          cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
-          cmake --build native/build --parallel 2
-
-      - name: 构建 app
-        run: flutter build macos --release
-
-      - name: 打包
-        run: |
-          # Flutter macOS 模板 PRODUCT_NAME={{projectName}}，产物为 saltplayernext.app；
-          # 用 glob 取，不依赖 macOS 大小写不敏感，也不写死 app 名。
-          APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
+          set -eo pipefail
+          cmake -S . -B build/mac -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" 2>&1 | tee cmake-macos.log
+          cmake --build build/mac --parallel 2 2>&1 | tee -a cmake-macos.log
+          APP=$(find build/mac -name "*.app" -maxdepth 4 | head -1)
           test -n "$APP"
+          "${QT_ROOT_DIR}/bin/macdeployqt" "$APP" -qmldir=qml
           ditto -c -k --sequesterRsrc --keepParent "$APP" SaltPlayerNext-macOS.zip
-
       - uses: actions/upload-artifact@v4
         with:
           name: SaltPlayerNext-macOS
           path: SaltPlayerNext-macOS.zip
           if-no-files-found: error
+      - name: 上传 CMake 日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmake-log-macos
+          path: cmake-macos.log
+          if-no-files-found: ignore
 
   build-ios:
     name: iOS 未签名 ipa
     needs: verify
     if: inputs.only == '' || inputs.only == 'all' || inputs.only == 'ios' || github.event_name == 'push'
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
-      - uses: subosito/flutter-action@v2
+      - uses: actions/cache@v4
         with:
-          channel: stable
+          path: native/third_party/quickjs
+          key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
+      - name: 拉取 QuickJS
+        run: bash tools/fetch_quickjs.sh
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          arch: ios
           cache: true
-
-      - name: 生成 iOS runner
-        run: flutter create . --platforms=ios --project-name saltplayernext --org dev.saltplayernext
-
-      - name: 构建（跳过签名）
-        run: flutter build ios --release --no-codesign
-
-      - name: 打成未签名 ipa
+      - name: CMake 生成 Xcode 工程并构建
         run: |
-          rm -rf Payload
+          set -eo pipefail
+          TOOLCHAIN="${QT_ROOT_DIR}/lib/cmake/Qt6/qt.toolchain.cmake"
+          EXTRA=""
+          if [ -f "$TOOLCHAIN" ]; then EXTRA="-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN"; fi
+          cmake -S . -B build/ios -G Xcode -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" $EXTRA \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 2>&1 | tee cmake-ios.log
+          cmake --build build/ios --config Release --parallel 2 \
+            -- CODE_SIGNING_ALLOWED=NO 2>&1 | tee -a cmake-ios.log
+          APP=$(find build/ios -name "*.app" -type d | head -1)
+          test -n "$APP"
           mkdir -p Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
+          cp -R "$APP" Payload/
           zip -qr SaltPlayerNext-iOS-unsigned.ipa Payload
-
       - uses: actions/upload-artifact@v4
         with:
           name: SaltPlayerNext-iOS-unsigned
           path: SaltPlayerNext-iOS-unsigned.ipa
           if-no-files-found: error
+      - name: 上传 CMake 日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmake-log-ios
+          path: cmake-ios.log
+          if-no-files-found: ignore
 
   release:
     name: 发布 Release
-    needs: [build-windows, build-android, build-linux, build-macos, build-ios]
-    if: startsWith(github.ref, 'refs/tags/v') && (inputs.only == '' || inputs.only == 'all' || github.event_name == 'push')
+    needs: [verify, build-windows, build-android, build-linux, build-macos, build-ios]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: dist
+          path: assets
+          pattern: SaltPlayerNext-*
           merge-multiple: true
-
-      - name: 列出产物
-        run: ls -lh dist/
-
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: assets/*
           generate_release_notes: true

@@ -430,6 +430,9 @@ HS_Host *hs_create(void) {
 }
 
 void hs_set_http(HS_Host *host, HS_HttpFn fn) { if (host) host->http = fn; }
+void hs_set_bootstrap_dir(const char *dir) {
+    if (dir && *dir) snprintf(g_bootstrap_dir, sizeof(g_bootstrap_dir), "%s", dir);
+}
 
 static HS_Source *find_source(HS_Host *h, const char *id) {
     for (int i = 0; i < h->count; i++)

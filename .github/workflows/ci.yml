@@ -1,56 +1,73 @@
 name: ci
 
-# 快速门禁：编译 QuickJS 音源宿主 + 跑 8 项双协议自检 + Dart 静态分析。
-# 也被 build.yml 用 workflow_call 复用，避免多平台构建重复定义验证步骤。
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_call:
   workflow_dispatch:
+  workflow_call:
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '6.8.*'
+  QUICKJS_CACHE_VERSION: v1
 
 jobs:
   verify:
-    name: 音源协议自检 & Dart 分析
+    name: 音源协议自检 & Qt 构建门禁
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: 缓存 QuickJS 源码
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: native/third_party/quickjs
-          key: quickjs-src-${{ runner.os }}-v1
+          key: quickjs-src-${{ runner.os }}-${{ env.QUICKJS_CACHE_VERSION }}
 
-      - name: 拉取 QuickJS（缓存未命中时）
+      - name: 拉取 QuickJS
         run: bash tools/fetch_quickjs.sh
 
-      - name: 编译 halite_script_cli
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          cache: true
+          install-deps: true
+
+      # 一个 CMake 工程同时覆盖纯 C 音源宿主 + Qt Quick 应用，
+      # 这是本门禁最关键的一步：C++/QML 资源/CMake 一起验证。
+      - name: CMake 构建（Linux 桌面）
         run: |
-          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DHALITE_BUILD_CLI=ON
-          cmake --build build/native --parallel 2
+          set -eo pipefail
+          cmake -S . -B build/app -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" -DHALITE_BUILD_CLI=ON 2>&1 | tee cmake-ci.log
+          cmake --build build/app --parallel 2 2>&1 | tee -a cmake-ci.log
 
       - name: 8 项音源协议自检
-        run: bash tools/verify_sources.sh build/native/halite_script_cli
+        run: bash tools/verify_sources.sh build/app/native/halite_script_cli
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Dart 静态分析
+      # qmllint 会对上下文属性（T / App / Lib / Sources / Player）报 unqualified 警告，
+      # 只把真正的语法/类型错误当失败。
+      - name: QML 语法检查
         run: |
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
+          set -o pipefail
+          command -v qmllint >/dev/null || export PATH="${QT_ROOT_DIR}/bin:$PATH"
+          qmllint qml/*.qml > qmllint.log 2>&1 || true
+          cat qmllint.log
+          if grep -Ei "(syntax error|failed to|error:|cannot assign|invalid property)" qmllint.log; then
+            echo "::error::qmllint 报告了语法错误"
+            exit 1
+          fi
 
-      - name: 上传自检日志
-        if: failure()
+      - name: 上传门禁日志
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: verify-failure-log
-          path: build/native/**
+          name: cmake-log-ci
+          path: |
+            cmake-ci.log
+            qmllint.log
+          if-no-files-found: ignore
